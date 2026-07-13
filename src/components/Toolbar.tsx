@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { FigmaImportModal } from './FigmaImportModal';
-import type { ProjectIR } from '../ir/types';
+import { normalizeProject } from '../ir/normalize';
 
 function downloadJson(name: string, data: unknown) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -17,6 +17,8 @@ export function Toolbar() {
   const zoom = useStore((s) => s.zoom);
   const setZoom = useStore((s) => s.setZoom);
   const toggleCode = useStore((s) => s.toggleCode);
+  const togglePreview = useStore((s) => s.togglePreview);
+  const resetProject = useStore((s) => s.resetProject);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
   const past = useStore((s) => s.past);
@@ -28,14 +30,24 @@ export function Toolbar() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const openProject = (file: File) => {
+    if (file.size > 50 * 1024 * 1024) {
+      alert('Project file larger than 50 MB — refusing to open.');
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => alert('Could not read the file.');
     reader.onload = () => {
+      let parsed: unknown;
       try {
-        const p = JSON.parse(String(reader.result)) as ProjectIR;
-        if (!p.screens?.length) throw new Error('not a Blox project');
-        setProject(p);
-      } catch {
-        alert('This file is not a valid Blox project (.blox.json).');
+        parsed = JSON.parse(String(reader.result));
+      } catch (e) {
+        alert(`This file is not valid JSON: ${e instanceof Error ? e.message.slice(0, 120) : e}`);
+        return;
+      }
+      const { project: p, warnings } = normalizeProject(parsed);
+      setProject(p);
+      if (warnings.length > 0) {
+        alert(`Project opened with ${warnings.length} fix-up(s):\n\n${warnings.slice(0, 12).join('\n')}${warnings.length > 12 ? '\n…' : ''}`);
       }
     };
     reader.readAsText(file);
@@ -70,6 +82,17 @@ export function Toolbar() {
         Import Figma
       </button>
 
+      <button className="btn" onClick={togglePreview} title="Run the UI with animations (P)">▶ Preview</button>
+
+      <button
+        className="btn ghost"
+        title="Start over with the sample project"
+        onClick={() => {
+          if (confirm('Replace the current project with the sample? (Undo can bring it back.)')) resetProject();
+        }}
+      >
+        New
+      </button>
       <button className="btn" onClick={() => fileRef.current?.click()}>Open</button>
       <button className="btn" onClick={() => downloadJson(`${project.name}.blox.json`, project)}>Save</button>
       <input

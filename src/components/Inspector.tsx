@@ -1,9 +1,141 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { useSelectedWidget } from './Canvas';
-import { defaultAnim } from '../ir/factory';
+import { defaultAnim, uid } from '../ir/factory';
 import { nearestFontSize } from '../codegen/lvgl';
+import { MAX_ASSET_DIM } from '../codegen/assets';
 import type { AnimIR, AnimKind, AnimPath, EventTrigger, WidgetIR } from '../ir/types';
+
+const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
+
+/** Image source picker: LVGL symbol or uploaded asset. */
+function ImageSourceSection({ w }: { w: WidgetIR }) {
+  const assets = useStore((s) => s.project.assets);
+  const updateWidget = useStore((s) => s.updateWidget);
+  const addAsset = useStore((s) => s.addAsset);
+  const removeAsset = useStore((s) => s.removeAsset);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const isAsset = w.src?.startsWith('asset:');
+
+  const upload = (file: File) => {
+    setUploadError(null);
+    if (!/^image\/(png|jpeg|webp|svg\+xml|gif)$/.test(file.type)) {
+      setUploadError(`Unsupported file type "${file.type || 'unknown'}" — use PNG, JPEG, WebP, GIF or SVG.`);
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setUploadError(`File is ${(file.size / 1024 / 1024).toFixed(1)} MB — max is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => setUploadError('Could not read the file.');
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      const img = new Image();
+      img.onload = () => {
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        if (!iw || !ih) {
+          setUploadError('Image decoded to zero size.');
+          return;
+        }
+        if (iw > MAX_ASSET_DIM || ih > MAX_ASSET_DIM) {
+          setUploadError(`Note: ${iw}×${ih} exceeds ${MAX_ASSET_DIM}px — it will be downscaled at C export.`);
+        }
+        const asset = {
+          id: uid('img'),
+          name: file.name.replace(/\.[^.]+$/, '') || 'image',
+          width: iw,
+          height: ih,
+          dataUrl,
+        };
+        addAsset(asset);
+        useStore.getState().updateWidget(w.id, { src: `asset:${asset.id}` });
+      };
+      img.onerror = () => setUploadError('Browser could not decode this image.');
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div className="prop-row single">
+      <div className="field">
+        <label>Source</label>
+        <div className="seg" style={{ marginBottom: 6 }}>
+          <button
+            className={!isAsset ? 'on' : ''}
+            onClick={() => {
+              useStore.getState().commit();
+              updateWidget(w.id, { src: 'LV_SYMBOL_IMAGE' });
+            }}
+          >
+            Symbol
+          </button>
+          <button
+            className={isAsset ? 'on' : ''}
+            onClick={() => {
+              if (assets.length > 0) {
+                useStore.getState().commit();
+                updateWidget(w.id, { src: `asset:${assets[0].id}` });
+              } else {
+                fileRef.current?.click();
+              }
+            }}
+          >
+            Image asset
+          </button>
+        </div>
+        {isAsset && (
+          <>
+            {assets.map((a) => (
+              <div key={a.id} className="asset-row" style={{ background: w.src === `asset:${a.id}` ? 'var(--accent-soft)' : undefined }}>
+                <img className="asset-thumb" src={a.dataUrl} alt="" />
+                <span
+                  style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer' }}
+                  onClick={() => {
+                    useStore.getState().commit();
+                    updateWidget(w.id, { src: `asset:${a.id}` });
+                  }}
+                >
+                  {a.name} <span style={{ color: 'var(--text-2)' }}>{a.width}×{a.height}</span>
+                </span>
+                <button
+                  className="chip-x"
+                  title="Remove asset from project"
+                  onClick={() => removeAsset(a.id)}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+            <button className="btn small" style={{ marginTop: 4 }} onClick={() => fileRef.current?.click()}>
+              ⬆ Upload image…
+            </button>
+          </>
+        )}
+        {uploadError && (
+          <div style={{ color: uploadError.startsWith('Note:') ? '#ffce7a' : 'var(--danger)', fontSize: 10.5, marginTop: 4, lineHeight: 1.5 }}>
+            {uploadError}
+          </div>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) upload(f);
+            e.target.value = '';
+          }}
+        />
+      </div>
+    </div>
+  );
+}
 
 /* ── tiny field helpers ─────────────────────────────────────────── */
 
@@ -27,12 +159,16 @@ function Num({
       <label>{label}</label>
       <input
         type="number"
-        value={Math.round(value)}
+        value={Number.isFinite(value) ? Math.round(value) : 0}
         min={min}
         max={max}
         step={step ?? 1}
         onFocus={() => useStore.getState().commit()}
-        onChange={(e) => onChange(Number(e.target.value))}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          // empty/garbage input must never poison the IR with NaN
+          if (Number.isFinite(v)) onChange(v);
+        }}
       />
     </div>
   );
@@ -220,22 +356,27 @@ export function Inspector() {
           </div>
         )}
         {w.type === 'image' && (
-          <div className="prop-row single">
-            <div className="field">
-              <label>Symbol</label>
-              <select
-                value={w.src ?? ''}
-                onChange={(e) => {
-                  useStore.getState().commit();
-                  updateWidget(w.id, { src: e.target.value });
-                }}
-              >
-                {SYMBOL_OPTIONS.map((s) => (
-                  <option key={s} value={s}>{s.replace('LV_SYMBOL_', '')}</option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <>
+            <ImageSourceSection w={w} />
+            {!w.src?.startsWith('asset:') && (
+              <div className="prop-row single">
+                <div className="field">
+                  <label>Symbol</label>
+                  <select
+                    value={w.src ?? ''}
+                    onChange={(e) => {
+                      useStore.getState().commit();
+                      updateWidget(w.id, { src: e.target.value });
+                    }}
+                  >
+                    {SYMBOL_OPTIONS.map((s) => (
+                      <option key={s} value={s}>{s.replace('LV_SYMBOL_', '')}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </>
         )}
         {hasValue && (
           <div className="prop-row quad" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>

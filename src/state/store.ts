@@ -1,8 +1,10 @@
 import { create } from 'zustand';
-import type { ProjectIR, ScreenIR, WidgetIR, WidgetType } from '../ir/types';
+import type { AssetIR, ProjectIR, ScreenIR, WidgetIR, WidgetType } from '../ir/types';
 import { createScreen, createWidget, sampleProject } from '../ir/factory';
+import { normalizeProject } from '../ir/normalize';
 
 const HISTORY_LIMIT = 100;
+const STORAGE_KEY = 'blox:project:v1';
 
 export interface EditorState {
   project: ProjectIR;
@@ -10,6 +12,7 @@ export interface EditorState {
   selectedId: string | null; // widget id, or null (screen selected)
   zoom: number;
   showCode: boolean;
+  showPreview: boolean;
   past: ProjectIR[];
   future: ProjectIR[];
 
@@ -18,6 +21,7 @@ export interface EditorState {
   select: (id: string | null) => void;
   setZoom: (z: number) => void;
   toggleCode: () => void;
+  togglePreview: () => void;
 
   // history
   commit: () => void; // snapshot current project into `past`
@@ -35,6 +39,9 @@ export interface EditorState {
   addScreen: () => void;
   removeScreen: (id: string) => void;
   setProject: (p: ProjectIR) => void;
+  resetProject: () => void;
+  addAsset: (asset: AssetIR) => void;
+  removeAsset: (id: string) => void;
 }
 
 function clone<T>(v: T): T {
@@ -62,19 +69,33 @@ export function findParentList(screen: ScreenIR, id: string): WidgetIR[] | null 
   return walk(screen.children);
 }
 
+/** Restore last session; anything unparseable falls back to the sample. */
+function loadInitialProject(): ProjectIR {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return sampleProject();
+    const { project } = normalizeProject(JSON.parse(raw));
+    return project;
+  } catch {
+    return sampleProject();
+  }
+}
+
 export const useStore = create<EditorState>((set, get) => ({
-  project: sampleProject(),
+  project: loadInitialProject(),
   activeScreenId: '',
   selectedId: null,
   zoom: 1.25,
   showCode: false,
+  showPreview: false,
   past: [],
   future: [],
 
   selectScreen: (id) => set({ activeScreenId: id, selectedId: null }),
   select: (id) => set({ selectedId: id }),
-  setZoom: (z) => set({ zoom: Math.min(4, Math.max(0.25, z)) }),
+  setZoom: (z) => set({ zoom: Math.min(4, Math.max(0.25, Number.isFinite(z) ? z : 1)) }),
   toggleCode: () => set((s) => ({ showCode: !s.showCode })),
+  togglePreview: () => set((s) => ({ showPreview: !s.showPreview })),
 
   commit: () =>
     set((s) => ({
@@ -108,11 +129,16 @@ export const useStore = create<EditorState>((set, get) => ({
 
   addWidget: (type, parentId, x, y) => {
     get().commit();
-    const w = createWidget(type, Math.round(x), Math.round(y));
+    const safeX = Number.isFinite(x) ? Math.round(x) : 20;
+    const safeY = Number.isFinite(y) ? Math.round(y) : 20;
+    const w = createWidget(type, safeX, safeY);
     set((s) => {
       const project = clone(s.project);
       const screen = project.screens.find((sc) => sc.id === s.activeScreenId);
       if (!screen) return s;
+      // keep the drop inside the screen so widgets can't be born unreachable
+      w.x = Math.max(0, Math.min(w.x, screen.width - Math.min(w.w, screen.width)));
+      w.y = Math.max(0, Math.min(w.y, screen.height - Math.min(w.h, screen.height)));
       if (parentId) {
         const parent = findWidget(screen.children, parentId);
         if (parent && parent.type === 'container') parent.children.push(w);
@@ -222,16 +248,73 @@ export const useStore = create<EditorState>((set, get) => ({
 
   setProject: (p) => {
     get().commit();
+    // defensive: every externally-sourced project passes the normalize gate
+    const { project } = normalizeProject(p);
     set({
-      project: p,
-      activeScreenId: p.screens[0]?.id ?? '',
+      project,
+      activeScreenId: project.screens[0]?.id ?? '',
       selectedId: null,
     });
   },
+
+  resetProject: () => {
+    get().commit();
+    const project = sampleProject();
+    set({ project, activeScreenId: project.screens[0].id, selectedId: null });
+  },
+
+  addAsset: (asset) => {
+    get().commit();
+    set((s) => {
+      const project = clone(s.project);
+      project.assets.push(asset);
+      return { project };
+    });
+  },
+
+  removeAsset: (id) => {
+    get().commit();
+    set((s) => {
+      const project = clone(s.project);
+      project.assets = project.assets.filter((a) => a.id !== id);
+      // widgets pointing at the removed asset fall back to a placeholder
+      const fix = (list: WidgetIR[]) => {
+        for (const w of list) {
+          if (w.type === 'image' && w.src === `asset:${id}`) w.src = 'LV_SYMBOL_IMAGE';
+          fix(w.children);
+        }
+      };
+      project.screens.forEach((sc) => fix(sc.children));
+      return { project };
+    });
+  },
 }));
+
+/** Debug/testing handle — lets devtools and E2E tests reach the live store. */
+if (typeof window !== 'undefined') {
+  (window as any).__blox = useStore;
+}
 
 /** Initialize activeScreenId on first load. */
 const init = useStore.getState();
 if (!init.activeScreenId && init.project.screens.length > 0) {
   useStore.setState({ activeScreenId: init.project.screens[0].id });
 }
+
+/** Autosave (debounced). Quota overflows (huge image assets) fail softly. */
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let warnedQuota = false;
+useStore.subscribe((state, prev) => {
+  if (state.project === prev.project) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.project));
+    } catch {
+      if (!warnedQuota) {
+        warnedQuota = true;
+        console.warn('Blox: autosave skipped — project too large for localStorage (likely big image assets). Use Save to keep a .blox.json file.');
+      }
+    }
+  }, 600);
+});

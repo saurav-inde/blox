@@ -1,5 +1,6 @@
 import React from 'react';
 import type { StyleIR, WidgetIR } from '../ir/types';
+import { useStore } from '../state/store';
 
 /** Map LVGL symbol names to close unicode/emoji stand-ins for the canvas. */
 const SYMBOLS: Record<string, string> = {
@@ -75,6 +76,69 @@ function textStyle(s: StyleIR): React.CSSProperties {
     fontFamily: "'Montserrat', 'Inter', sans-serif",
     fontWeight: 500,
   };
+}
+
+function ImageVisual({ w }: { w: WidgetIR }) {
+  const assets = useStore((st) => st.project.assets);
+  const s = w.style;
+
+  if (w.src?.startsWith('asset:')) {
+    const asset = assets.find((a) => `asset:${a.id}` === w.src);
+    if (asset) {
+      return (
+        <img
+          src={asset.dataUrl}
+          alt={asset.name}
+          draggable={false}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            borderRadius: s.radius,
+            display: 'block',
+            pointerEvents: 'none',
+          }}
+        />
+      );
+    }
+    /* dangling reference — render an explicit broken-asset placeholder */
+    return (
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: 11,
+          color: '#ff6b6b',
+          background: 'rgba(255,107,107,0.08)',
+          border: '1px dashed rgba(255,107,107,0.5)',
+          borderRadius: s.radius,
+        }}
+      >
+        missing
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: Math.min(w.w, w.h) * 0.7,
+        color: s.textColor,
+        background: hexWithOpa(s.bgColor, s.bgOpa),
+        borderRadius: s.radius,
+      }}
+    >
+      {symbolGlyph(w.src)}
+    </div>
+  );
 }
 
 /**
@@ -217,23 +281,7 @@ export function WidgetVisual({ w }: { w: WidgetIR }): React.ReactElement {
       );
     }
     case 'image':
-      return (
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: Math.min(w.w, w.h) * 0.7,
-            color: s.textColor,
-            background: hexWithOpa(s.bgColor, s.bgOpa),
-            borderRadius: s.radius,
-          }}
-        >
-          {symbolGlyph(w.src)}
-        </div>
-      );
+      return <ImageVisual w={w} />;
     case 'textarea':
       return (
         <div style={{ ...boxStyle(s), width: '100%', height: '100%', ...textStyle(s), overflow: 'hidden' }}>

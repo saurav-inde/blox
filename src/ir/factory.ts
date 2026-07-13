@@ -254,5 +254,5 @@ export function sampleProject(): ProjectIR {
 
   screen.children.push(title, subtitle, arc, tempLabel, card, wifi);
 
-  return { name: 'blox-project', lvgl: '9.x', screens: [screen] };
+  return { name: 'blox-project', lvgl: '9.x', screens: [screen], assets: [] };
 }

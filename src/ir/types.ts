@@ -126,6 +126,16 @@ export interface WidgetIR {
   children: WidgetIR[];
 }
 
+export interface AssetIR {
+  id: string;
+  /** Human name — becomes the C identifier ui_img_<name> */
+  name: string;
+  width: number;
+  height: number;
+  /** data:image/... URL; decoded to ARGB8888 at export time */
+  dataUrl: string;
+}
+
 export interface ScreenIR {
   id: string;
   name: string;
@@ -139,4 +149,5 @@ export interface ProjectIR {
   name: string;
   lvgl: '9.x';
   screens: ScreenIR[];
+  assets: AssetIR[];
 }

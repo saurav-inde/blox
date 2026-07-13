@@ -492,6 +492,110 @@ body {
   line-height: 1.5;
 }
 
+/* ── Preview ── */
+.preview-overlay {
+  position: fixed;
+  inset: 0;
+  background: #07090d;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  animation: fade-in 150ms ease-out;
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-1);
+}
+.preview-title { font-size: 12px; font-weight: 600; color: var(--text-1); margin-right: auto; }
+.preview-toolbar select {
+  background: var(--bg-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: var(--text-0);
+  height: 24px;
+  font-size: 11.5px;
+}
+.preview-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 24px;
+}
+.preview-device {
+  flex: none;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 32px 96px rgba(0,0,0,0.8);
+}
+
+/* ── Assets ── */
+.asset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--text-1);
+}
+.asset-row:hover { background: var(--bg-2); }
+.asset-thumb {
+  width: 22px; height: 22px;
+  border-radius: 4px;
+  object-fit: contain;
+  background:
+    repeating-conic-gradient(#2a2f3a 0% 25%, #1b1f29 0% 50%) 0 0 / 8px 8px;
+  flex: none;
+}
+.warning-list {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(255, 184, 77, 0.08);
+  border: 1px solid rgba(255, 184, 77, 0.25);
+  color: #ffce7a;
+  font-size: 11px;
+  line-height: 1.55;
+  max-height: 180px;
+  overflow-y: auto;
+  user-select: text;
+}
+.warning-list li { margin-left: 14px; }
+
+/* ── Error boundary ── */
+.crash-screen {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-1);
+  text-align: center;
+  padding: 24px;
+}
+.crash-screen h2 { color: var(--text-0); font-size: 16px; }
+.crash-screen pre {
+  max-width: 640px;
+  max-height: 180px;
+  overflow: auto;
+  background: var(--bg-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 11px;
+  color: var(--danger);
+  user-select: text;
+  white-space: pre-wrap;
+}
+
 /* ── Modal ── */
 .modal-backdrop {
   position: fixed;

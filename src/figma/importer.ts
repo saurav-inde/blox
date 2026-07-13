@@ -15,6 +15,12 @@
  */
 import type { ProjectIR, ScreenIR, WidgetIR } from '../ir/types';
 import { createScreen, createWidget, uid } from '../ir/factory';
+import { normalizeProject } from '../ir/normalize';
+
+export interface ImportResult {
+  project: ProjectIR;
+  warnings: string[];
+}
 
 interface FigmaColor {
   r: number;
@@ -43,6 +49,7 @@ interface FigmaNode {
   strokeWeight?: number;
   cornerRadius?: number;
   rectangleCornerRadii?: number[];
+  rotation?: number;
   opacity?: number;
   characters?: string;
   style?: {
@@ -107,10 +114,25 @@ function isButtonish(node: FigmaNode): boolean {
   return (node.children ?? []).some((c) => c.type === 'TEXT');
 }
 
-function convertNode(node: FigmaNode, parentBox: { x: number; y: number }): WidgetIR | null {
+function convertNode(node: FigmaNode, parentBox: { x: number; y: number }, warnings: string[], depth = 0): WidgetIR | null {
+  if (!node || typeof node !== 'object') return null;
   if (node.visible === false) return null;
+  if (depth > 24) {
+    warnings.push(`"${node.name ?? '?'}": nested deeper than 24 levels — subtree skipped.`);
+    return null;
+  }
   const box = node.absoluteBoundingBox;
-  if (!box) return null;
+  if (!box || !Number.isFinite(box.x) || !Number.isFinite(box.y)) {
+    warnings.push(`"${node.name ?? node.type ?? '?'}": no usable bounding box — skipped.`);
+    return null;
+  }
+  if (box.width < 0.5 || box.height < 0.5) {
+    warnings.push(`"${node.name}": zero-size node skipped.`);
+    return null;
+  }
+  if (typeof node.rotation === 'number' && Math.abs(node.rotation) > 0.5) {
+    warnings.push(`"${node.name}": rotation (${Math.round(node.rotation)}°) is not supported by LVGL layout — imported unrotated.`);
+  }
 
   const x = Math.round(box.x - parentBox.x);
   const y = Math.round(box.y - parentBox.y);
@@ -156,7 +178,13 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number }): Widg
   }
 
   const containerTypes = ['FRAME', 'GROUP', 'COMPONENT', 'INSTANCE', 'RECTANGLE', 'ELLIPSE', 'VECTOR', 'BOOLEAN_OPERATION', 'LINE', 'COMPONENT_SET'];
-  if (!containerTypes.includes(node.type)) return null;
+  if (!containerTypes.includes(node.type)) {
+    warnings.push(`"${node.name}": unsupported node type ${node.type} — skipped.`);
+    return null;
+  }
+  if (['VECTOR', 'BOOLEAN_OPERATION', 'LINE'].includes(node.type)) {
+    warnings.push(`"${node.name}": ${node.type} approximated as a filled container (export it as an image asset for exact shapes).`);
+  }
 
   const widget = createWidget('container', x, y);
   widget.name = node.name;
@@ -215,25 +243,47 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number }): Widg
 
   for (const child of node.children ?? []) {
     if (isButtonish(node)) break;
-    const cw = convertNode(child, { x: box.x, y: box.y });
-    if (cw) widget.children.push(cw);
+    try {
+      const cw = convertNode(child, { x: box.x, y: box.y }, warnings, depth + 1);
+      if (cw) widget.children.push(cw);
+    } catch (e) {
+      // one malformed node must not sink the whole import
+      warnings.push(`"${(child as any)?.name ?? '?'}": failed to convert (${e instanceof Error ? e.message : e}) — skipped.`);
+    }
   }
 
   return widget;
 }
 
-function framesToScreens(frames: FigmaNode[]): ScreenIR[] {
+function framesToScreens(frames: FigmaNode[], warnings: string[]): ScreenIR[] {
   const screens: ScreenIR[] = [];
   for (const frame of frames) {
     const box = frame.absoluteBoundingBox;
-    if (!box) continue;
-    const screen = createScreen(frame.name, Math.round(box.width), Math.round(box.height));
+    if (!box || !Number.isFinite(box.width) || box.width < 1 || box.height < 1) {
+      warnings.push(`Frame "${frame?.name ?? '?'}" has no usable size — skipped.`);
+      continue;
+    }
+    if (box.width > 8192 || box.height > 8192) {
+      warnings.push(`Frame "${frame.name}" is larger than 8192px — clamped.`);
+    }
+    const screen = createScreen(
+      frame.name || 'Screen',
+      Math.min(8192, Math.round(box.width)),
+      Math.min(8192, Math.round(box.height)),
+    );
     screen.id = uid('scr');
     const fill = firstSolidFill(frame.fills);
     if (fill) screen.bgColor = fill.color;
     for (const child of frame.children ?? []) {
-      const w = convertNode(child, { x: box.x, y: box.y });
-      if (w) screen.children.push(w);
+      try {
+        const w = convertNode(child, { x: box.x, y: box.y }, warnings);
+        if (w) screen.children.push(w);
+      } catch (e) {
+        warnings.push(`"${(child as any)?.name ?? '?'}": failed to convert (${e instanceof Error ? e.message : e}) — skipped.`);
+      }
+    }
+    if (screen.children.length === 0) {
+      warnings.push(`Frame "${frame.name}" imported with no convertible children.`);
     }
     screens.push(screen);
   }
@@ -264,16 +314,23 @@ function extractFrames(root: any): FigmaNode[] {
   return [];
 }
 
-export function importFromJson(json: unknown, projectName = 'figma-import'): ProjectIR {
+export function importFromJson(json: unknown, projectName = 'figma-import'): ImportResult {
   const frames = extractFrames(json);
   if (frames.length === 0) {
     throw new Error(
       'No frames found. Paste a Figma REST API response, a document node, or the Blox plugin export.',
     );
   }
-  const screens = framesToScreens(frames);
+  if (frames.length > 64) {
+    throw new Error(`File contains ${frames.length} frames — Blox imports at most 64. Export a selection instead.`);
+  }
+  const warnings: string[] = [];
+  const screens = framesToScreens(frames, warnings);
   if (screens.length === 0) throw new Error('Frames were found but none could be converted.');
-  return { name: projectName, lvgl: '9.x', screens };
+
+  /* every import passes through the same validation gate as opened files */
+  const normalized = normalizeProject({ name: projectName, lvgl: '9.x', screens, assets: [] });
+  return { project: normalized.project, warnings: [...warnings, ...normalized.warnings] };
 }
 
 export function parseFileKey(urlOrKey: string): string {
@@ -281,14 +338,30 @@ export function parseFileKey(urlOrKey: string): string {
   return m ? m[1] : urlOrKey.trim();
 }
 
-export async function importFromRest(token: string, urlOrKey: string): Promise<ProjectIR> {
+export async function importFromRest(token: string, urlOrKey: string): Promise<ImportResult> {
   const key = parseFileKey(urlOrKey);
-  const res = await fetch(`https://api.figma.com/v1/files/${key}`, {
-    headers: { 'X-Figma-Token': token },
-  });
-  if (!res.ok) {
-    throw new Error(`Figma API error ${res.status}: ${res.statusText}. Check your token and file key.`);
+  if (!/^[a-zA-Z0-9]+$/.test(key)) {
+    throw new Error('That does not look like a Figma file URL or key.');
   }
-  const body = await res.json();
-  return importFromJson(body, body.name ?? 'figma-import');
+  let res: Response;
+  try {
+    res = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(key)}`, {
+      headers: { 'X-Figma-Token': token },
+    });
+  } catch (e) {
+    throw new Error(
+      'Network error reaching api.figma.com — check your connection (or CORS/adblock), or use the plugin + Paste JSON path instead.',
+    );
+  }
+  if (res.status === 403) throw new Error('Figma rejected the token (403). Generate a personal access token with file read scope.');
+  if (res.status === 404) throw new Error('File not found (404). Check the URL/key and that the token can access this file.');
+  if (res.status === 429) throw new Error('Figma rate limit hit (429). Wait a minute and retry.');
+  if (!res.ok) throw new Error(`Figma API error ${res.status}: ${res.statusText}.`);
+  let body: any;
+  try {
+    body = await res.json();
+  } catch {
+    throw new Error('Figma returned a non-JSON response — try again.');
+  }
+  return importFromJson(body, typeof body?.name === 'string' ? body.name : 'figma-import');
 }

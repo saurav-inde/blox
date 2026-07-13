@@ -33,6 +33,18 @@ Figma ──▶  IR (JSON)  ◀── Drag & drop editor
 - **10 widgets** — container, label, button, image (LVGL symbols), slider, switch,
   checkbox, bar, arc, textarea. Multi-screen projects with per-screen constructors
   and `ui_init()` that loads the first screen.
+- **Runtime preview** (`▶ Preview` / press `P`) — plays your entrance animations with
+  easing curves matching `lv_anim_path_*`, and widgets are live: sliders drag,
+  switches/checkboxes toggle, buttons press. Interactions never touch the document.
+- **Image asset pipeline** — upload PNG/JPEG/WebP/GIF/SVG in the inspector, see it on
+  the canvas, and export it as an LVGL 9 `lv_image_dsc_t` C array (ARGB8888, with
+  stride and `LV_IMAGE_HEADER_MAGIC`). Only assets actually referenced by a widget
+  are emitted; oversized images are auto-downscaled at export.
+- **Autosave & crash safety** — the project autosaves to localStorage (with quota
+  fallback), an error boundary offers recovery instead of a white screen, and every
+  externally-sourced project (file open, Figma import, restore) passes a normalization
+  gate that clamps values, dedupes ids, repairs dangling asset refs, and degrades
+  unknown widget types gracefully.
 - **Figma import, two ways**
   1. **Figma REST API** — paste a personal access token + file URL; top-level frames
      become screens, auto-layout becomes flex, `TEXT` → `lv_label`, fills/radii/strokes/
@@ -47,6 +59,7 @@ Figma ──▶  IR (JSON)  ◀── Drag & drop editor
 ```bash
 npm install
 npm run dev        # http://localhost:5173
+npm test           # edge-case suite: adversarial IR → normalize → codegen
 ```
 
 Draw something (or hit **Import Figma**), then **⟨/⟩ Export C code** → download
@@ -80,11 +93,15 @@ void on_boost_clicked(lv_event_t * e)
 
 | Layer | Where | What |
 |---|---|---|
-| Figma importer | `src/figma/importer.ts` | REST/plugin JSON → IR; auto-layout, fills, strokes, shadows, text styles |
+| Figma importer | `src/figma/importer.ts` | REST/plugin JSON → IR; auto-layout, fills, strokes, shadows, text styles; per-node fault isolation + warnings report |
 | IR schema | `src/ir/types.ts` | The single source of truth; both frontends and the codegen speak only IR |
-| Editor | `src/components/` | React + Zustand canvas, inspector, layers, undo/redo history |
-| Code generator | `src/codegen/lvgl.ts` | IR → `ui.h`/`ui.c` for LVGL 9: widgets, styles, flex, fonts, anims, events |
+| Normalization gate | `src/ir/normalize.ts` | Validates/repairs every untrusted project: clamps, dedupes, fills defaults |
+| Editor | `src/components/` | React + Zustand canvas, inspector, layers, undo/redo history, autosave |
+| Runtime preview | `src/components/Preview.tsx` | Plays lv_anim-equivalent animations, interactive widgets, zero document mutation |
+| Code generator | `src/codegen/lvgl.ts` | IR → `ui.h`/`ui.c` for LVGL 9: widgets, styles, flex, fonts, anims, events. Malformed IR degrades to compilable C, never broken C |
+| Asset pipeline | `src/codegen/assets.ts` | data-URL images → `lv_image_dsc_t` ARGB8888 C arrays |
 | Figma plugin | `figma-plugin/` | Serializes a Figma selection into importer-compatible JSON |
+| Edge-case suite | `tests/edge.ts` | Adversarial IR (C keywords, NaN, injections, 30-deep nesting, inverted ranges) must produce warning-free compilable C |
 
 The canvas renders LVGL widgets with faithful CSS approximations today. The roadmap
 replaces it with **LVGL compiled to WebAssembly** rendering into the same canvas, so
@@ -92,8 +109,9 @@ preview and firmware are pixel-identical.
 
 ## Roadmap
 
+- [x] Runtime preview with animations & interactive widgets
+- [x] Image asset pipeline (PNG/SVG → `lv_image_dsc_t` C arrays)
 - [ ] LVGL-in-WASM pixel-perfect preview
-- [ ] Image asset pipeline (PNG/SVG → `lv_image_dsc_t` C arrays)
 - [ ] Custom font conversion (TTF → `lv_font_conv`)
 - [ ] Screen transitions & navigation flows
 - [ ] Styles/tokens panel (shared `lv_style_t` generation instead of per-object calls)

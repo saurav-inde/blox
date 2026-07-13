@@ -5,10 +5,51 @@ import { LayersPanel } from './components/LayersPanel';
 import { Canvas } from './components/Canvas';
 import { Inspector } from './components/Inspector';
 import { CodePanel } from './components/CodePanel';
+import { Preview } from './components/Preview';
 import { useStore } from './state/store';
 
-export default function App() {
+/** Last-resort net: a render crash shows a recovery screen instead of white. */
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="crash-screen">
+          <h2>Something went wrong</h2>
+          <p>Your project is autosaved — reloading usually recovers it.</p>
+          <pre>{String(this.state.error?.stack ?? this.state.error)}</pre>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn primary" onClick={() => location.reload()}>Reload editor</button>
+            <button
+              className="btn"
+              onClick={() => {
+                if (confirm('Clear the autosaved project and start fresh? This cannot be undone.')) {
+                  localStorage.removeItem('blox:project:v1');
+                  location.reload();
+                }
+              }}
+            >
+              Reset project & reload
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function Shell() {
   const showCode = useStore((s) => s.showCode);
+  const showPreview = useStore((s) => s.showPreview);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -25,13 +66,24 @@ export default function App() {
       }
       if (editing) return;
 
+      if (e.key === 'Escape') {
+        if (st.showPreview) st.togglePreview();
+        else if (st.showCode) st.toggleCode();
+        else st.select(null);
+        return;
+      }
+
+      /* everything below acts on the editor — ignore while previewing */
+      if (st.showPreview) return;
+
+      if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey) {
+        st.togglePreview();
+        return;
+      }
+
       if ((e.key === 'Delete' || e.key === 'Backspace') && st.selectedId) {
         e.preventDefault();
         st.removeWidget(st.selectedId);
-      }
-      if (e.key === 'Escape') {
-        if (st.showCode) st.toggleCode();
-        else st.select(null);
       }
       /* nudge with arrows */
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && st.selectedId) {
@@ -73,6 +125,15 @@ export default function App() {
         <Inspector />
       </div>
       {showCode && <CodePanel />}
+      {showPreview && <Preview />}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <Shell />
+    </ErrorBoundary>
   );
 }

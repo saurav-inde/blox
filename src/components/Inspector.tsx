@@ -1,0 +1,507 @@
+import React from 'react';
+import { useStore } from '../state/store';
+import { useSelectedWidget } from './Canvas';
+import { defaultAnim } from '../ir/factory';
+import { nearestFontSize } from '../codegen/lvgl';
+import type { AnimIR, AnimKind, AnimPath, EventTrigger, WidgetIR } from '../ir/types';
+
+/* ── tiny field helpers ─────────────────────────────────────────── */
+
+function Num({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step,
+}: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <input
+        type="number"
+        value={Math.round(value)}
+        min={min}
+        max={max}
+        step={step ?? 1}
+        onFocus={() => useStore.getState().commit()}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </div>
+  );
+}
+
+function Txt({ label, value, onChange, area }: { label: string; value: string; onChange: (v: string) => void; area?: boolean }) {
+  return (
+    <div className="field">
+      <label>{label}</label>
+      {area ? (
+        <textarea value={value} onFocus={() => useStore.getState().commit()} onChange={(e) => onChange(e.target.value)} />
+      ) : (
+        <input type="text" value={value} onFocus={() => useStore.getState().commit()} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </div>
+  );
+}
+
+function Color({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <div className="color-field">
+        <input type="color" value={value} onFocus={() => useStore.getState().commit()} onChange={(e) => onChange(e.target.value)} />
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (/^#[0-9a-fA-F]{6}$/.test(v)) onChange(v);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function Seg<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { v: T; l: string }[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <div className="seg">
+        {options.map((o) => (
+          <button
+            key={o.v}
+            className={o.v === value ? 'on' : ''}
+            onClick={() => {
+              useStore.getState().commit();
+              onChange(o.v);
+            }}
+          >
+            {o.l}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ── sections ───────────────────────────────────────────────────── */
+
+const SYMBOL_OPTIONS = [
+  'LV_SYMBOL_IMAGE', 'LV_SYMBOL_WIFI', 'LV_SYMBOL_BATTERY_FULL', 'LV_SYMBOL_PLAY', 'LV_SYMBOL_PAUSE',
+  'LV_SYMBOL_STOP', 'LV_SYMBOL_PREV', 'LV_SYMBOL_NEXT', 'LV_SYMBOL_AUDIO', 'LV_SYMBOL_BLUETOOTH',
+  'LV_SYMBOL_SETTINGS', 'LV_SYMBOL_HOME', 'LV_SYMBOL_POWER', 'LV_SYMBOL_OK', 'LV_SYMBOL_CLOSE',
+  'LV_SYMBOL_BELL', 'LV_SYMBOL_CHARGE', 'LV_SYMBOL_WARNING', 'LV_SYMBOL_GPS', 'LV_SYMBOL_TRASH',
+  'LV_SYMBOL_EDIT', 'LV_SYMBOL_REFRESH',
+];
+
+const ANIM_KINDS: { v: AnimKind; l: string }[] = [
+  { v: 'fade_in', l: 'Fade in' },
+  { v: 'slide_in_left', l: 'Slide ←' },
+  { v: 'slide_in_right', l: 'Slide →' },
+  { v: 'slide_in_top', l: 'Slide ↓' },
+  { v: 'slide_in_bottom', l: 'Slide ↑' },
+  { v: 'grow', l: 'Grow' },
+];
+
+const ANIM_PATHS: { v: AnimPath; l: string }[] = [
+  { v: 'linear', l: 'Linear' },
+  { v: 'ease_in', l: 'Ease in' },
+  { v: 'ease_out', l: 'Ease out' },
+  { v: 'ease_in_out', l: 'Ease in-out' },
+  { v: 'overshoot', l: 'Overshoot' },
+  { v: 'bounce', l: 'Bounce' },
+];
+
+const TRIGGERS: { v: EventTrigger; l: string }[] = [
+  { v: 'clicked', l: 'Clicked' },
+  { v: 'long_pressed', l: 'Long press' },
+  { v: 'value_changed', l: 'Value changed' },
+];
+
+function ScreenInspector() {
+  const project = useStore((s) => s.project);
+  const activeScreenId = useStore((s) => s.activeScreenId);
+  const updateScreen = useStore((s) => s.updateScreen);
+  const screen = project.screens.find((sc) => sc.id === activeScreenId);
+  if (!screen) return null;
+  return (
+    <>
+      <div className="panel-section">
+        <div className="panel-title">Screen</div>
+        <div className="prop-row single">
+          <Txt label="Name" value={screen.name} onChange={(v) => updateScreen(screen.id, { name: v })} />
+        </div>
+        <div className="prop-row">
+          <Num label="Width" value={screen.width} onChange={(v) => updateScreen(screen.id, { width: Math.max(32, v) })} />
+          <Num label="Height" value={screen.height} onChange={(v) => updateScreen(screen.id, { height: Math.max(32, v) })} />
+        </div>
+        <div className="prop-row single">
+          <Color label="Background" value={screen.bgColor} onChange={(v) => updateScreen(screen.id, { bgColor: v })} />
+        </div>
+        <div className="prop-row">
+          <div className="field">
+            <label>Presets</label>
+            <select
+              value=""
+              onChange={(e) => {
+                if (!e.target.value) return;
+                const [w, h] = e.target.value.split('x').map(Number);
+                useStore.getState().commit();
+                updateScreen(screen.id, { width: w, height: h });
+              }}
+            >
+              <option value="">Pick…</option>
+              <option value="320x240">320 × 240 (QVGA)</option>
+              <option value="480x320">480 × 320 (HVGA)</option>
+              <option value="800x480">800 × 480 (WVGA)</option>
+              <option value="240x240">240 × 240 (round-ish)</option>
+              <option value="466x466">466 × 466 (smartwatch)</option>
+              <option value="1024x600">1024 × 600</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div className="inspector-empty">
+        Select a widget on the canvas
+        <br />
+        to edit its properties.
+      </div>
+    </>
+  );
+}
+
+export function Inspector() {
+  const w = useSelectedWidget();
+  const updateWidget = useStore((s) => s.updateWidget);
+  const updateStyle = useStore((s) => s.updateStyle);
+  const updateFlex = useStore((s) => s.updateFlex);
+
+  if (!w) return <ScreenInspector />;
+
+  const hasText = ['label', 'button', 'checkbox', 'textarea'].includes(w.type);
+  const hasValue = ['slider', 'bar', 'arc'].includes(w.type);
+  const hasChecked = ['switch', 'checkbox'].includes(w.type);
+  const mappedFont = nearestFontSize(w.style.fontSize);
+
+  const patchAnim = (id: string, patch: Partial<AnimIR>) => {
+    useStore.getState().commit();
+    updateWidget(w.id, { anims: w.anims.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
+  };
+
+  return (
+    <>
+      {/* identity */}
+      <div className="panel-section">
+        <div className="panel-title">{w.type}</div>
+        <div className="prop-row single">
+          <Txt label="Name" value={w.name} onChange={(v) => updateWidget(w.id, { name: v })} />
+        </div>
+        {hasText && (
+          <div className="prop-row single">
+            <Txt label="Text" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} area={w.type === 'textarea'} />
+          </div>
+        )}
+        {w.type === 'image' && (
+          <div className="prop-row single">
+            <div className="field">
+              <label>Symbol</label>
+              <select
+                value={w.src ?? ''}
+                onChange={(e) => {
+                  useStore.getState().commit();
+                  updateWidget(w.id, { src: e.target.value });
+                }}
+              >
+                {SYMBOL_OPTIONS.map((s) => (
+                  <option key={s} value={s}>{s.replace('LV_SYMBOL_', '')}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+        {hasValue && (
+          <div className="prop-row quad" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+            <Num label="Min" value={w.min ?? 0} onChange={(v) => updateWidget(w.id, { min: v })} />
+            <Num label="Max" value={w.max ?? 100} onChange={(v) => updateWidget(w.id, { max: v })} />
+            <Num label="Value" value={w.value ?? 0} onChange={(v) => updateWidget(w.id, { value: v })} />
+          </div>
+        )}
+        {hasChecked && (
+          <div className="check-row">
+            <span>Checked</span>
+            <input
+              type="checkbox"
+              checked={!!w.checked}
+              onChange={(e) => {
+                useStore.getState().commit();
+                updateWidget(w.id, { checked: e.target.checked });
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* layout */}
+      <div className="panel-section">
+        <div className="panel-title">Layout</div>
+        <div className="prop-row quad">
+          <Num label="X" value={w.x} onChange={(v) => updateWidget(w.id, { x: v })} />
+          <Num label="Y" value={w.y} onChange={(v) => updateWidget(w.id, { y: v })} />
+          <Num label="W" value={w.w} onChange={(v) => updateWidget(w.id, { w: Math.max(1, v) })} />
+          <Num label="H" value={w.h} onChange={(v) => updateWidget(w.id, { h: Math.max(1, v) })} />
+        </div>
+        <div className="prop-row quad">
+          <Num label="Pad T" value={w.style.padTop} onChange={(v) => updateStyle(w.id, { padTop: v })} />
+          <Num label="Pad R" value={w.style.padRight} onChange={(v) => updateStyle(w.id, { padRight: v })} />
+          <Num label="Pad B" value={w.style.padBottom} onChange={(v) => updateStyle(w.id, { padBottom: v })} />
+          <Num label="Pad L" value={w.style.padLeft} onChange={(v) => updateStyle(w.id, { padLeft: v })} />
+        </div>
+      </div>
+
+      {/* auto layout (containers) */}
+      {w.type === 'container' && (
+        <div className="panel-section">
+          <div className="panel-title">
+            Auto layout
+            <input
+              type="checkbox"
+              checked={w.flex.enabled}
+              onChange={(e) => {
+                useStore.getState().commit();
+                updateFlex(w.id, { enabled: e.target.checked });
+              }}
+            />
+          </div>
+          {w.flex.enabled && (
+            <>
+              <div className="prop-row">
+                <Seg
+                  label="Direction"
+                  value={w.flex.direction}
+                  options={[{ v: 'row', l: '→ Row' }, { v: 'column', l: '↓ Column' }]}
+                  onChange={(v) => updateFlex(w.id, { direction: v })}
+                />
+                <Num label="Gap" value={w.flex.gap} onChange={(v) => updateFlex(w.id, { gap: v })} min={0} />
+              </div>
+              <div className="prop-row single">
+                <div className="field">
+                  <label>Main axis</label>
+                  <select
+                    value={w.flex.main}
+                    onChange={(e) => {
+                      useStore.getState().commit();
+                      updateFlex(w.id, { main: e.target.value as any });
+                    }}
+                  >
+                    <option value="start">Start</option>
+                    <option value="center">Center</option>
+                    <option value="end">End</option>
+                    <option value="space_between">Space between</option>
+                    <option value="space_around">Space around</option>
+                    <option value="space_evenly">Space evenly</option>
+                  </select>
+                </div>
+              </div>
+              <div className="prop-row">
+                <Seg
+                  label="Cross axis"
+                  value={w.flex.cross}
+                  options={[{ v: 'start', l: 'Start' }, { v: 'center', l: 'Center' }, { v: 'end', l: 'End' }]}
+                  onChange={(v) => updateFlex(w.id, { cross: v })}
+                />
+                <Seg
+                  label="Wrap"
+                  value={w.flex.wrap ? 'yes' : 'no'}
+                  options={[{ v: 'no', l: 'No' }, { v: 'yes', l: 'Wrap' }]}
+                  onChange={(v) => updateFlex(w.id, { wrap: v === 'yes' })}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* fill & stroke */}
+      <div className="panel-section">
+        <div className="panel-title">Fill & border</div>
+        <div className="prop-row">
+          <Color label="Fill" value={w.style.bgColor} onChange={(v) => updateStyle(w.id, { bgColor: v })} />
+          <Num label="Opacity %" value={w.style.bgOpa} min={0} max={100} onChange={(v) => updateStyle(w.id, { bgOpa: Math.max(0, Math.min(100, v)) })} />
+        </div>
+        <div className="prop-row">
+          <Num label="Radius" value={w.style.radius} min={0} onChange={(v) => updateStyle(w.id, { radius: v })} />
+          <Num label="Border W" value={w.style.borderWidth} min={0} onChange={(v) => updateStyle(w.id, { borderWidth: v })} />
+        </div>
+        {w.style.borderWidth > 0 && (
+          <div className="prop-row single">
+            <Color label="Border color" value={w.style.borderColor} onChange={(v) => updateStyle(w.id, { borderColor: v })} />
+          </div>
+        )}
+        <div className="prop-row">
+          <Num label="Shadow" value={w.style.shadowWidth} min={0} onChange={(v) => updateStyle(w.id, { shadowWidth: v })} />
+          <Num label="Shadow Y" value={w.style.shadowOfsY} onChange={(v) => updateStyle(w.id, { shadowOfsY: v })} />
+        </div>
+        {w.style.shadowWidth > 0 && (
+          <div className="prop-row">
+            <Color label="Shadow color" value={w.style.shadowColor} onChange={(v) => updateStyle(w.id, { shadowColor: v })} />
+            <Num label="Shadow %" value={w.style.shadowOpa} min={0} max={100} onChange={(v) => updateStyle(w.id, { shadowOpa: v })} />
+          </div>
+        )}
+      </div>
+
+      {/* typography */}
+      {(hasText || w.type === 'image') && (
+        <div className="panel-section">
+          <div className="panel-title">Typography</div>
+          <div className="prop-row">
+            <Color label="Color" value={w.style.textColor} onChange={(v) => updateStyle(w.id, { textColor: v })} />
+            <Num label="Size" value={w.style.fontSize} min={8} max={48} onChange={(v) => updateStyle(w.id, { fontSize: v })} />
+          </div>
+          {hasText && (
+            <>
+              <div className="prop-row">
+                <Seg
+                  label="Align"
+                  value={w.style.textAlign}
+                  options={[{ v: 'left', l: '⟸' }, { v: 'center', l: '≡' }, { v: 'right', l: '⟹' }]}
+                  onChange={(v) => updateStyle(w.id, { textAlign: v })}
+                />
+                <Num label="Letter sp." value={w.style.letterSpace} onChange={(v) => updateStyle(w.id, { letterSpace: v })} />
+              </div>
+              <div style={{ color: 'var(--text-2)', fontSize: 10.5, marginTop: 2 }}>
+                → lv_font_montserrat_{mappedFont}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* animations */}
+      <div className="panel-section">
+        <div className="panel-title">
+          Animations
+          <button
+            className="btn ghost small"
+            onClick={() => {
+              useStore.getState().commit();
+              updateWidget(w.id, { anims: [...w.anims, defaultAnim()] });
+            }}
+          >
+            ＋
+          </button>
+        </div>
+        {w.anims.length === 0 && (
+          <div style={{ color: 'var(--text-2)', fontSize: 11 }}>No entrance animation.</div>
+        )}
+        {w.anims.map((a) => (
+          <div key={a.id} className="anim-chip" style={{ flexWrap: 'wrap' }}>
+            <select value={a.kind} onChange={(e) => patchAnim(a.id, { kind: e.target.value as AnimKind })}>
+              {ANIM_KINDS.map((k) => (
+                <option key={k.v} value={k.v}>{k.l}</option>
+              ))}
+            </select>
+            <select value={a.path} onChange={(e) => patchAnim(a.id, { path: e.target.value as AnimPath })}>
+              {ANIM_PATHS.map((p) => (
+                <option key={p.v} value={p.v}>{p.l}</option>
+              ))}
+            </select>
+            <input
+              type="number"
+              style={{ width: 56 }}
+              value={a.duration}
+              title="Duration (ms)"
+              onChange={(e) => patchAnim(a.id, { duration: Number(e.target.value) })}
+            />
+            <input
+              type="number"
+              style={{ width: 50 }}
+              value={a.delay}
+              title="Delay (ms)"
+              onChange={(e) => patchAnim(a.id, { delay: Number(e.target.value) })}
+            />
+            <button
+              className="chip-x"
+              onClick={() => {
+                useStore.getState().commit();
+                updateWidget(w.id, { anims: w.anims.filter((x) => x.id !== a.id) });
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* events */}
+      <div className="panel-section" style={{ borderBottom: 'none' }}>
+        <div className="panel-title">
+          Events
+          <button
+            className="btn ghost small"
+            onClick={() => {
+              useStore.getState().commit();
+              const cb = `on_${w.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_clicked`;
+              updateWidget(w.id, { events: [...w.events, { trigger: 'clicked', callback: cb }] });
+            }}
+          >
+            ＋
+          </button>
+        </div>
+        {w.events.length === 0 && <div style={{ color: 'var(--text-2)', fontSize: 11 }}>No callbacks.</div>}
+        {w.events.map((ev, i) => (
+          <div key={i} className="event-chip" style={{ flexWrap: 'wrap' }}>
+            <select
+              value={ev.trigger}
+              onChange={(e) => {
+                useStore.getState().commit();
+                const events = w.events.map((x, j) => (j === i ? { ...x, trigger: e.target.value as EventTrigger } : x));
+                updateWidget(w.id, { events });
+              }}
+            >
+              {TRIGGERS.map((t) => (
+                <option key={t.v} value={t.v}>{t.l}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              style={{ flex: 1, minWidth: 90, fontFamily: 'var(--mono)' }}
+              value={ev.callback}
+              onFocus={() => useStore.getState().commit()}
+              onChange={(e) => {
+                const events = w.events.map((x, j) => (j === i ? { ...x, callback: e.target.value } : x));
+                updateWidget(w.id, { events });
+              }}
+            />
+            <button
+              className="chip-x"
+              onClick={() => {
+                useStore.getState().commit();
+                updateWidget(w.id, { events: w.events.filter((_, j) => j !== i) });
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

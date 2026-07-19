@@ -30,7 +30,20 @@ const WIDGET_TYPES: WidgetType[] = [
   'container', 'label', 'button', 'image', 'slider',
   'switch', 'checkbox', 'bar', 'arc', 'textarea',
   'dropdown', 'roller', 'spinner', 'led',
+  'chart', 'table', 'tabview', 'list', 'buttonmatrix',
+  'spinbox', 'scale', 'calendar', 'keyboard',
 ];
+
+/** Allowed `variant` values per widget type; first entry is the default. */
+const VARIANTS: Partial<Record<WidgetType, string[]>> = {
+  chart: ['line', 'bar'],
+  tabview: ['top', 'bottom', 'left', 'right'],
+  scale: ['horizontal', 'vertical', 'round'],
+  keyboard: ['text_lower', 'text_upper', 'number', 'special'],
+};
+
+/** Widgets whose `value` is an index into their `text` lines. */
+const INDEX_VALUE_TYPES: WidgetType[] = ['dropdown', 'roller', 'tabview', 'list'];
 const ALIGNS = [
   'top_left', 'top_mid', 'top_right', 'left_mid', 'center',
   'right_mid', 'bottom_left', 'bottom_mid', 'bottom_right',
@@ -117,11 +130,11 @@ function normalizeWidget(
   const flexRaw = raw.flex && typeof raw.flex === 'object' ? raw.flex : {};
   const flexDefaults = defaultFlex();
 
-  /* type-aware range defaults: LED brightness is 0..255, dropdown/roller
-     values are option indices */
+  /* type-aware range defaults: LED brightness is 0..255, index widgets
+     (dropdown/roller/tabview/list) clamp value to their option count */
   const defMax =
     type === 'led' ? 255
-    : type === 'dropdown' || type === 'roller'
+    : INDEX_VALUE_TYPES.includes(type)
       ? Math.max(1, (typeof raw.text === 'string' ? raw.text.split('\n').filter(Boolean).length : 32) - 1)
       : 100;
   let min = num(raw.min, 0, -1e6, 1e6);
@@ -170,6 +183,14 @@ function normalizeWidget(
   }
   if (raw.checked !== undefined) w.checked = !!raw.checked;
   if (typeof raw.src === 'string') w.src = raw.src.slice(0, 256);
+
+  const allowedVariants = VARIANTS[type];
+  if (allowedVariants) {
+    w.variant =
+      typeof raw.variant === 'string' && allowedVariants.includes(raw.variant)
+        ? raw.variant
+        : allowedVariants[0];
+  }
 
   if (Array.isArray(raw.anims)) {
     for (const a of raw.anims.slice(0, 8)) {

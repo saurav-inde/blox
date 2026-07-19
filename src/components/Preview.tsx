@@ -151,9 +151,14 @@ function PreviewNode({
   } else if (w.type === 'led') {
     interactive.onClick = () => setChecked((c) => !c);
     interactive.style = { cursor: 'pointer' };
-  } else if (w.type === 'dropdown' || w.type === 'roller') {
-    const count = Math.max(1, (w.text ?? '').split('\n').filter(Boolean).length);
+  } else if (w.type === 'dropdown' || w.type === 'roller' || w.type === 'tabview' || w.type === 'list') {
+    const count = Math.max(1, (w.text ?? '').split('\n').filter((l) => l.trim() && !l.trim().startsWith('# ')).length);
     interactive.onClick = () => setValue((v) => (v + 1) % count);
+    interactive.style = { cursor: 'pointer' };
+  } else if (w.type === 'spinbox') {
+    const min = w.min ?? 0;
+    const max = w.max ?? 100;
+    interactive.onClick = () => setValue((v) => (v >= max ? min : v + 1));
     interactive.style = { cursor: 'pointer' };
   } else if (w.type === 'button') {
     interactive.onPointerDown = () => setPressed(true);

@@ -334,9 +334,11 @@ export function Inspector() {
 
   const hasText = ['label', 'button', 'checkbox', 'textarea'].includes(w.type);
   const hasOptions = ['dropdown', 'roller'].includes(w.type);
-  const hasValue = ['slider', 'bar', 'arc'].includes(w.type);
+  const hasValue = ['slider', 'bar', 'arc', 'spinbox'].includes(w.type);
   const hasChecked = ['switch', 'checkbox'].includes(w.type);
-  const hasTypography = hasText || hasOptions;
+  const hasTypography =
+    hasText || hasOptions ||
+    ['table', 'list', 'buttonmatrix', 'spinbox', 'tabview', 'calendar', 'scale'].includes(w.type);
   const mappedFont = nearestFontSize(w.style.fontSize);
 
   const patchAnim = (id: string, patch: Partial<AnimIR>) => {
@@ -371,6 +373,94 @@ export function Inspector() {
               />
             </div>
           </>
+        )}
+        {w.type === 'chart' && (
+          <>
+            <div className="prop-row single">
+              <Seg
+                label="Type"
+                value={w.variant ?? 'line'}
+                options={[{ v: 'line', l: 'Line' }, { v: 'bar', l: 'Bar' }]}
+                onChange={(v) => updateWidget(w.id, { variant: v })}
+              />
+            </div>
+            <div className="prop-row single">
+              <Txt label="Series (one per line, comma-separated)" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} area />
+            </div>
+            <div className="prop-row">
+              <Num label="Y min" value={w.min ?? 0} onChange={(v) => updateWidget(w.id, { min: v })} />
+              <Num label="Y max" value={w.max ?? 100} onChange={(v) => updateWidget(w.id, { max: v })} />
+            </div>
+          </>
+        )}
+        {w.type === 'table' && (
+          <div className="prop-row single">
+            <Txt label="Rows (cells split by | )" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} area />
+          </div>
+        )}
+        {w.type === 'tabview' && (
+          <>
+            <div className="prop-row single">
+              <Seg
+                label="Tab bar"
+                value={w.variant ?? 'top'}
+                options={[{ v: 'top', l: 'Top' }, { v: 'bottom', l: 'Bot' }, { v: 'left', l: 'Left' }, { v: 'right', l: 'Right' }]}
+                onChange={(v) => updateWidget(w.id, { variant: v })}
+              />
+            </div>
+            <div className="prop-row single">
+              <Txt label="Tabs (one per line)" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} area />
+            </div>
+            <div className="prop-row single">
+              <Num label="Active tab" value={w.value ?? 0} min={0} onChange={(v) => updateWidget(w.id, { value: Math.max(0, v) })} />
+            </div>
+          </>
+        )}
+        {w.type === 'list' && (
+          <>
+            <div className="prop-row single">
+              <Txt label="Items (one per line, '# ' = section)" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} area />
+            </div>
+            <div className="prop-row single">
+              <Num label="Selected item" value={w.value ?? 0} min={0} onChange={(v) => updateWidget(w.id, { value: Math.max(0, v) })} />
+            </div>
+          </>
+        )}
+        {w.type === 'buttonmatrix' && (
+          <div className="prop-row single">
+            <Txt label="Buttons (space = next, line = new row)" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} area />
+          </div>
+        )}
+        {w.type === 'scale' && (
+          <div className="prop-row single">
+            <Seg
+              label="Mode"
+              value={w.variant ?? 'horizontal'}
+              options={[{ v: 'horizontal', l: 'Horiz' }, { v: 'vertical', l: 'Vert' }, { v: 'round', l: 'Round' }]}
+              onChange={(v) => updateWidget(w.id, { variant: v })}
+            />
+          </div>
+        )}
+        {w.type === 'scale' && (
+          <div className="prop-row">
+            <Num label="Min" value={w.min ?? 0} onChange={(v) => updateWidget(w.id, { min: v })} />
+            <Num label="Max" value={w.max ?? 100} onChange={(v) => updateWidget(w.id, { max: v })} />
+          </div>
+        )}
+        {w.type === 'calendar' && (
+          <div className="prop-row single">
+            <Txt label="Date (YYYY-MM-DD)" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} />
+          </div>
+        )}
+        {w.type === 'keyboard' && (
+          <div className="prop-row single">
+            <Seg
+              label="Mode"
+              value={w.variant ?? 'text_lower'}
+              options={[{ v: 'text_lower', l: 'abc' }, { v: 'text_upper', l: 'ABC' }, { v: 'number', l: '123' }, { v: 'special', l: '#+=' }]}
+              onChange={(v) => updateWidget(w.id, { variant: v })}
+            />
+          </div>
         )}
         {w.type === 'led' && (
           <>

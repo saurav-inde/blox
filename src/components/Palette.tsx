@@ -16,6 +16,15 @@ const ITEMS: { type: WidgetType; icon: string; name: string }[] = [
   { type: 'roller', icon: '☰', name: 'Roller' },
   { type: 'spinner', icon: '◌', name: 'Spinner' },
   { type: 'led', icon: '●', name: 'LED' },
+  { type: 'chart', icon: '◫', name: 'Chart' },
+  { type: 'table', icon: '▦', name: 'Table' },
+  { type: 'tabview', icon: '❏', name: 'TabView' },
+  { type: 'list', icon: '▤', name: 'List' },
+  { type: 'buttonmatrix', icon: '⊞', name: 'Btn Matrix' },
+  { type: 'spinbox', icon: '±', name: 'Spinbox' },
+  { type: 'scale', icon: '⊣', name: 'Scale' },
+  { type: 'calendar', icon: '▥', name: 'Calendar' },
+  { type: 'keyboard', icon: '␣', name: 'Keyboard' },
 ];
 
 export function Palette() {

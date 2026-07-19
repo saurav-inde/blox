@@ -141,6 +141,366 @@ function ImageVisual({ w }: { w: WidgetIR }) {
   );
 }
 
+const SERIES_COLORS = ['var(--accent)', '#FF6B6B', '#33C6A8', '#FFCE7A'];
+
+const MONO = "'Montserrat', 'Inter', sans-serif";
+
+function parseSeries(text?: string): number[][] {
+  return (text ?? '')
+    .split('\n')
+    .map((l) => l.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n)))
+    .filter((s) => s.length > 0);
+}
+
+function ChartVisual({ w, pw, ph }: { w: WidgetIR; pw: number; ph: number }) {
+  const s = w.style;
+  const min = w.min ?? 0;
+  const max = w.max ?? 100;
+  const series = parseSeries(w.text);
+  if (series.length === 0) series.push([min, (min + max) / 2, max]);
+  const pad = 6;
+  const iw = Math.max(1, pw - pad * 2);
+  const ih = Math.max(1, ph - pad * 2);
+  const isBar = w.variant === 'bar';
+  const yFor = (v: number) => {
+    const t = max === min ? 0 : (v - min) / (max - min);
+    return pad + ih * (1 - Math.max(0, Math.min(1, t)));
+  };
+  return (
+    <div style={{ ...boxStyle(s), width: '100%', height: '100%', overflow: 'hidden', padding: 0 }}>
+      <svg width="100%" height="100%" viewBox={`0 0 ${pw} ${ph}`} preserveAspectRatio="none">
+        {[0.25, 0.5, 0.75].map((g) => (
+          <line key={g} x1={pad} x2={pw - pad} y1={pad + ih * g} y2={pad + ih * g} stroke={hexWithOpa(s.textColor, 10)} strokeWidth={1} />
+        ))}
+        {series.map((data, si) => {
+          const color = SERIES_COLORS[si % SERIES_COLORS.length];
+          const step = data.length > 1 ? iw / (data.length - 1) : 0;
+          if (isBar) {
+            const slot = iw / Math.max(1, data.length);
+            const bw = Math.max(2, slot * 0.6);
+            return data.map((v, i) => {
+              const cx = pad + (data.length > 1 ? step * i : iw / 2);
+              const y = yFor(v);
+              return <rect key={`${si}-${i}`} x={cx - bw / 2} y={y} width={bw} height={Math.max(0, pad + ih - y)} fill={color} rx={1} opacity={0.85} />;
+            });
+          }
+          const pts = data.map((v, i) => `${pad + step * i},${yFor(v)}`).join(' ');
+          return <polyline key={si} points={pts} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />;
+        })}
+      </svg>
+    </div>
+  );
+}
+
+function TableVisual({ w }: { w: WidgetIR }) {
+  const s = w.style;
+  const rows = (w.text ?? '').split('\n').map((r) => r.split('|'));
+  const nCols = Math.max(1, ...rows.map((r) => r.length));
+  return (
+    <div style={{ ...boxStyle(s), width: '100%', height: '100%', overflow: 'hidden', padding: 0 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${nCols}, minmax(0, 1fr))`, fontSize: s.fontSize, color: s.textColor, fontFamily: MONO }}>
+        {rows.map((cells, r) =>
+          Array.from({ length: nCols }).map((_, c) => (
+            <div
+              key={`${r}-${c}`}
+              style={{
+                padding: '4px 8px',
+                borderBottom: `1px solid ${hexWithOpa(s.textColor, 12)}`,
+                borderRight: c < nCols - 1 ? `1px solid ${hexWithOpa(s.textColor, 8)}` : 'none',
+                background: r === 0 ? hexWithOpa(s.textColor, 6) : 'transparent',
+                fontWeight: r === 0 ? 700 : 500,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                textAlign: s.textAlign,
+              }}
+            >
+              {(cells[c] ?? '').trim()}
+            </div>
+          )),
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TabviewVisual({ w }: { w: WidgetIR }) {
+  const s = w.style;
+  const tabs = (w.text ?? '').split('\n').map((t) => t.trim()).filter(Boolean);
+  const active = Math.min(Math.max(0, tabs.length - 1), Math.max(0, w.value ?? 0));
+  const pos = w.variant ?? 'top';
+  const vertical = pos === 'left' || pos === 'right';
+  const bar = (
+    <div style={{ display: 'flex', flexDirection: vertical ? 'column' : 'row', flex: 'none', background: hexWithOpa(s.textColor, 6) }}>
+      {tabs.map((t, i) => (
+        <div
+          key={i}
+          style={{
+            padding: '6px 12px',
+            fontSize: s.fontSize * 0.9,
+            textAlign: 'center',
+            color: i === active ? '#fff' : hexWithOpa(s.textColor, 55),
+            borderBottom: !vertical ? `2px solid ${i === active ? 'var(--accent)' : 'transparent'}` : undefined,
+            borderRight: vertical ? `2px solid ${i === active ? 'var(--accent)' : 'transparent'}` : undefined,
+            fontWeight: i === active ? 700 : 500,
+            whiteSpace: 'nowrap',
+            fontFamily: MONO,
+          }}
+        >
+          {t}
+        </div>
+      ))}
+    </div>
+  );
+  const content = (
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: hexWithOpa(s.textColor, 35), fontSize: 12, fontFamily: MONO }}>
+      {tabs[active] ?? ''}
+    </div>
+  );
+  return (
+    <div style={{ ...boxStyle(s), width: '100%', height: '100%', overflow: 'hidden', padding: 0, display: 'flex', flexDirection: vertical ? 'row' : 'column' }}>
+      {pos === 'bottom' || pos === 'right' ? (
+        <>
+          {content}
+          {bar}
+        </>
+      ) : (
+        <>
+          {bar}
+          {content}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ListVisual({ w }: { w: WidgetIR }) {
+  const s = w.style;
+  const items = (w.text ?? '').split('\n').map((i) => i.trim()).filter(Boolean);
+  const active = w.value ?? -1;
+  let btnIdx = -1;
+  return (
+    <div style={{ ...boxStyle(s), width: '100%', height: '100%', overflow: 'hidden', padding: 0, fontFamily: MONO }}>
+      {items.map((it, i) => {
+        const header = it.startsWith('# ');
+        if (!header) btnIdx += 1;
+        const isActive = !header && btnIdx === active;
+        return (
+          <div
+            key={i}
+            style={{
+              padding: header ? '7px 12px 3px' : '9px 12px',
+              fontSize: header ? s.fontSize * 0.76 : s.fontSize,
+              color: header ? hexWithOpa(s.textColor, 45) : isActive ? '#fff' : s.textColor,
+              textTransform: header ? 'uppercase' : 'none',
+              letterSpacing: header ? 0.6 : 0,
+              background: isActive ? 'var(--accent)' : 'transparent',
+              fontWeight: header ? 700 : 500,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {header ? it.slice(2).trim() : it}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ButtonMatrixVisual({ w }: { w: WidgetIR }) {
+  const s = w.style;
+  const rows = (w.text ?? '').split('\n').map((r) => r.split(/\s+/).filter(Boolean)).filter((r) => r.length > 0);
+  return (
+    <div style={{ ...boxStyle(s), width: '100%', height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 4, padding: 6 }}>
+      {rows.map((row, r) => (
+        <div key={r} style={{ display: 'flex', gap: 4, flex: 1 }}>
+          {row.map((b, c) => (
+            <div
+              key={c}
+              style={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: hexWithOpa(s.textColor, 10),
+                borderRadius: Math.min(6, s.radius || 6),
+                color: s.textColor,
+                fontSize: s.fontSize,
+                fontFamily: MONO,
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+                minWidth: 0,
+              }}
+            >
+              {b}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ScaleVisual({ w, pw, ph }: { w: WidgetIR; pw: number; ph: number }) {
+  const s = w.style;
+  const variant = w.variant ?? 'horizontal';
+  const min = w.min ?? 0;
+  const max = w.max ?? 100;
+  const total = 21;
+  const majorEvery = 5;
+  const ticks = Array.from({ length: total });
+  const labelFor = (i: number) => Math.round(min + (i / (total - 1)) * (max - min));
+
+  if (variant === 'round') {
+    const R = Math.min(pw, ph) * 0.42;
+    const startAngle = 135;
+    const sweep = 270;
+    return (
+      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        {ticks.map((_, i) => {
+          const major = i % majorEvery === 0;
+          const ang = startAngle + (i / (total - 1)) * sweep;
+          return (
+            <div
+              key={i}
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: 1.5,
+                height: major ? R * 0.28 : R * 0.16,
+                background: hexWithOpa(s.textColor, major ? 90 : 45),
+                transformOrigin: 'center center',
+                transform: `translate(-50%, -50%) rotate(${ang}deg) translateY(${-R}px)`,
+              }}
+            />
+          );
+        })}
+      </div>
+    );
+  }
+
+  const vertical = variant === 'vertical';
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      {ticks.map((_, i) => {
+        const major = i % majorEvery === 0;
+        const at = `${(i / (total - 1)) * 100}%`;
+        return vertical ? (
+          <div key={i} style={{ position: 'absolute', top: at, left: 0, height: 1, width: major ? '55%' : '30%', background: hexWithOpa(s.textColor, major ? 90 : 45) }} />
+        ) : (
+          <div key={i} style={{ position: 'absolute', left: at, top: 0, width: 1, height: major ? '55%' : '30%', background: hexWithOpa(s.textColor, major ? 90 : 45) }} />
+        );
+      })}
+      {ticks.map((_, i) => {
+        if (i % majorEvery !== 0) return null;
+        const at = `${(i / (total - 1)) * 100}%`;
+        return vertical ? (
+          <div key={`l${i}`} style={{ position: 'absolute', left: '58%', top: at, transform: 'translateY(-50%)', fontSize: s.fontSize * 0.85, color: s.textColor, fontFamily: MONO }}>{labelFor(i)}</div>
+        ) : (
+          <div key={`l${i}`} style={{ position: 'absolute', top: '60%', left: at, transform: 'translateX(-50%)', fontSize: s.fontSize * 0.85, color: s.textColor, fontFamily: MONO }}>{labelFor(i)}</div>
+        );
+      })}
+    </div>
+  );
+}
+
+const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function CalendarVisual({ w }: { w: WidgetIR }) {
+  const s = w.style;
+  const m = (w.text ?? '').match(/^\s*(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const year = m ? Number(m[1]) : 2024;
+  const month = m ? Math.min(12, Math.max(1, Number(m[2]))) : 1;
+  const today = m ? Number(m[3]) : 0;
+  const startDow = new Date(year, month - 1, 1).getDay();
+  const daysIn = new Date(year, month, 0).getDate();
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < startDow; i++) cells.push(null);
+  for (let d = 1; d <= daysIn; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  return (
+    <div style={{ ...boxStyle(s), width: '100%', height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: MONO, color: s.textColor, padding: 8, gap: 2 }}>
+      <div style={{ textAlign: 'center', fontWeight: 700, fontSize: s.fontSize }}>{MONTHS[month - 1]} {year}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', fontSize: s.fontSize * 0.8, opacity: 0.55 }}>
+        {DOW.map((d, i) => (
+          <div key={i} style={{ textAlign: 'center', padding: '1px 0' }}>{d}</div>
+        ))}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gridAutoRows: '1fr', flex: 1, fontSize: s.fontSize * 0.82 }}>
+        {cells.map((d, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {d ? (
+              <span
+                style={{
+                  width: '1.7em',
+                  height: '1.7em',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: '50%',
+                  background: d === today ? 'var(--accent)' : 'transparent',
+                  color: d === today ? '#fff' : s.textColor,
+                }}
+              >
+                {d}
+              </span>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function KeyboardVisual({ w }: { w: WidgetIR }) {
+  const s = w.style;
+  const mode = w.variant ?? 'text_lower';
+  let rows: string[][];
+  if (mode === 'number') {
+    rows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['+/-', '0', '.']];
+  } else if (mode === 'special') {
+    rows = [['1', '2', '3', '4', '5'], ['!', '@', '#', '$', '%'], ['&', '*', '(', ')', '-'], ['⌫', '_', '=', '+', '↵']];
+  } else {
+    const upper = mode === 'text_upper';
+    const r1 = 'qwertyuiop';
+    const r2 = 'asdfghjkl';
+    const r3 = 'zxcvbnm';
+    const to = (str: string) => (upper ? str.toUpperCase() : str).split('');
+    rows = [to(r1), to(r2), [...to(r3), '⌫'], ['123', '␣', '↵']];
+  }
+  return (
+    <div style={{ ...boxStyle(s), width: '100%', height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 3, padding: 5 }}>
+      {rows.map((row, r) => (
+        <div key={r} style={{ display: 'flex', gap: 3, flex: 1, justifyContent: 'center' }}>
+          {row.map((k, c) => (
+            <div
+              key={c}
+              style={{
+                flex: k === '␣' ? 4 : 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: hexWithOpa(s.textColor, 10),
+                borderRadius: 4,
+                color: s.textColor,
+                fontSize: s.fontSize * 0.85,
+                fontFamily: MONO,
+                minWidth: 0,
+              }}
+            >
+              {k}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Pure visual rendering of one widget (no interaction) — approximates how
  * LVGL draws it, so the canvas stays honest about the final result.
@@ -367,6 +727,30 @@ export function WidgetVisual({ w, rw, rh }: { w: WidgetIR; rw?: number; rh?: num
         />
       );
     }
+    case 'chart':
+      return <ChartVisual w={w} pw={pw} ph={ph} />;
+    case 'table':
+      return <TableVisual w={w} />;
+    case 'tabview':
+      return <TabviewVisual w={w} />;
+    case 'list':
+      return <ListVisual w={w} />;
+    case 'buttonmatrix':
+      return <ButtonMatrixVisual w={w} />;
+    case 'spinbox':
+      return (
+        <div style={{ ...boxStyle(s), width: '100%', height: '100%', display: 'flex', alignItems: 'center', ...textStyle(s), padding: 0 }}>
+          <div style={{ width: '22%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.5, fontSize: s.fontSize * 1.1 }}>−</div>
+          <div style={{ flex: 1, textAlign: 'center', fontWeight: 600, overflow: 'hidden' }}>{w.value ?? 0}</div>
+          <div style={{ width: '22%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.5, fontSize: s.fontSize * 1.1 }}>+</div>
+        </div>
+      );
+    case 'scale':
+      return <ScaleVisual w={w} pw={pw} ph={ph} />;
+    case 'calendar':
+      return <CalendarVisual w={w} />;
+    case 'keyboard':
+      return <KeyboardVisual w={w} />;
     case 'container':
     default:
       return <div style={{ ...boxStyle(s), width: '100%', height: '100%' }} />;

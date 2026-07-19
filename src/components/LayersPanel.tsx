@@ -17,6 +17,15 @@ const TYPE_ICONS: Record<string, string> = {
   roller: '☰',
   spinner: '◌',
   led: '●',
+  chart: '◫',
+  table: '▦',
+  tabview: '❏',
+  list: '▤',
+  buttonmatrix: '⊞',
+  spinbox: '±',
+  scale: '⊣',
+  calendar: '▥',
+  keyboard: '␣',
 };
 
 function LayerRow({ w, depth }: { w: WidgetIR; depth: number }) {

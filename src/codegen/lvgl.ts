@@ -136,6 +136,7 @@ interface Ctx {
   assetIdents: Map<string, string>; // asset id -> C ident
   animCount: number;
   animSetters: Set<string>;
+  localCount: number; // unique suffix for function-local helper vars (chart series, btnm maps)
 }
 
 function uniqueIdent(ctx: Ctx, base: string): string {
@@ -179,6 +180,15 @@ const CREATE_FN: Record<WidgetIR['type'], string> = {
   roller: 'lv_roller_create',
   spinner: 'lv_spinner_create',
   led: 'lv_led_create',
+  chart: 'lv_chart_create',
+  table: 'lv_table_create',
+  tabview: 'lv_tabview_create',
+  list: 'lv_list_create',
+  buttonmatrix: 'lv_buttonmatrix_create',
+  spinbox: 'lv_spinbox_create',
+  scale: 'lv_scale_create',
+  calendar: 'lv_calendar_create',
+  keyboard: 'lv_keyboard_create',
 };
 
 const LV_ALIGN: Record<string, string> = {
@@ -193,7 +203,10 @@ const LV_ALIGN: Record<string, string> = {
   bottom_right: 'LV_ALIGN_BOTTOM_RIGHT',
 };
 
-const TEXT_WIDGETS = ['label', 'button', 'checkbox', 'textarea', 'dropdown', 'roller'];
+const TEXT_WIDGETS = [
+  'label', 'button', 'checkbox', 'textarea', 'dropdown', 'roller',
+  'table', 'list', 'buttonmatrix', 'spinbox', 'tabview', 'calendar', 'scale',
+];
 
 function emitStyle(ctx: Ctx, ident: string, w: WidgetIR) {
   const s = w.style;
@@ -440,6 +453,115 @@ function emitWidget(ctx: Ctx, w: WidgetIR, parentIdent: string, parentIsFlex: bo
       emit(ctx, `lv_led_set_brightness(${ident}, ${num(w.value, 255, 0, 255)});`);
       emit(ctx, w.checked === false ? `lv_led_off(${ident});` : `lv_led_on(${ident});`);
       break;
+    case 'chart': {
+      emit(ctx, `lv_chart_set_type(${ident}, ${w.variant === 'bar' ? 'LV_CHART_TYPE_BAR' : 'LV_CHART_TYPE_LINE'});`);
+      const series = (w.text ?? '')
+        .split('\n')
+        .map((l) => l.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n)))
+        .filter((s) => s.length > 0);
+      if (series.length === 0) series.push([vmin, Math.round((vmin + vmax) / 2), vmax]);
+      const pointCount = Math.max(1, ...series.map((s) => s.length));
+      emit(ctx, `lv_chart_set_point_count(${ident}, ${pointCount});`);
+      emit(ctx, `lv_chart_set_range(${ident}, LV_CHART_AXIS_PRIMARY_Y, ${vmin}, ${vmax});`);
+      const palette = ['LV_PALETTE_BLUE', 'LV_PALETTE_RED', 'LV_PALETTE_GREEN', 'LV_PALETTE_AMBER'];
+      series.forEach((data, si) => {
+        ctx.localCount += 1;
+        const ser = `chart_ser_${ctx.localCount}`;
+        emit(ctx, `lv_chart_series_t * ${ser} = lv_chart_add_series(${ident}, lv_palette_main(${palette[si % palette.length]}), LV_CHART_AXIS_PRIMARY_Y);`);
+        for (const v of data) emit(ctx, `lv_chart_set_next_value(${ident}, ${ser}, ${num(v, 0, -1e6, 1e6)});`);
+      });
+      break;
+    }
+    case 'table': {
+      const rows = (w.text ?? '').split('\n').map((r) => r.split('|'));
+      const nCols = Math.max(1, ...rows.map((r) => r.length));
+      const nRows = Math.max(1, rows.length);
+      emit(ctx, `lv_table_set_column_count(${ident}, ${nCols});`);
+      emit(ctx, `lv_table_set_row_count(${ident}, ${nRows});`);
+      rows.forEach((cells, r) => {
+        cells.forEach((cell, c) => {
+          const t = cell.trim();
+          if (t) emit(ctx, `lv_table_set_cell_value(${ident}, ${r}, ${c}, ${cString(t)});`);
+        });
+      });
+      break;
+    }
+    case 'tabview': {
+      const DIR: Record<string, string> = { top: 'LV_DIR_TOP', bottom: 'LV_DIR_BOTTOM', left: 'LV_DIR_LEFT', right: 'LV_DIR_RIGHT' };
+      const vertical = w.variant === 'left' || w.variant === 'right';
+      emit(ctx, `lv_tabview_set_tab_bar_position(${ident}, ${DIR[w.variant ?? 'top'] ?? 'LV_DIR_TOP'});`);
+      emit(ctx, `lv_tabview_set_tab_bar_size(${ident}, ${vertical ? 80 : 40});`);
+      const tabs = (w.text ?? '').split('\n').map((t) => t.trim()).filter(Boolean);
+      if (tabs.length === 0) tabs.push('Tab 1');
+      for (const t of tabs) emit(ctx, `lv_tabview_add_tab(${ident}, ${cString(t)});`);
+      break;
+    }
+    case 'list': {
+      const items = (w.text ?? '').split('\n').map((i) => i.trim()).filter(Boolean);
+      if (items.length === 0) items.push('Item 1');
+      for (const item of items) {
+        if (item.startsWith('# ')) emit(ctx, `lv_list_add_text(${ident}, ${cString(item.slice(2).trim())});`);
+        else emit(ctx, `lv_list_add_button(${ident}, NULL, ${cString(item)});`);
+      }
+      break;
+    }
+    case 'buttonmatrix': {
+      const rows = (w.text ?? '').split('\n').map((r) => r.split(/\s+/).filter(Boolean)).filter((r) => r.length > 0);
+      if (rows.length === 0) rows.push(['Btn']);
+      const entries: string[] = [];
+      rows.forEach((row, i) => {
+        for (const b of row) entries.push(cString(b));
+        if (i < rows.length - 1) entries.push('"\\n"');
+      });
+      entries.push('""'); // LVGL map terminator
+      ctx.localCount += 1;
+      const mapName = `btnm_map_${ctx.localCount}`;
+      // static storage: lv_buttonmatrix keeps the pointer, it must outlive this function
+      emit(ctx, `static const char * ${mapName}[] = {${entries.join(', ')}};`);
+      emit(ctx, `lv_buttonmatrix_set_map(${ident}, ${mapName});`);
+      break;
+    }
+    case 'spinbox': {
+      emit(ctx, `lv_spinbox_set_range(${ident}, ${vmin}, ${vmax});`);
+      const digits = Math.max(1, String(Math.abs(vmin)).length, String(Math.abs(vmax)).length);
+      emit(ctx, `lv_spinbox_set_digit_format(${ident}, ${digits}, 0);`);
+      emit(ctx, `lv_spinbox_set_value(${ident}, ${value});`);
+      break;
+    }
+    case 'scale': {
+      const MODE: Record<string, string> = {
+        horizontal: 'LV_SCALE_MODE_HORIZONTAL_BOTTOM',
+        vertical: 'LV_SCALE_MODE_VERTICAL_LEFT',
+        round: 'LV_SCALE_MODE_ROUND_INNER',
+      };
+      emit(ctx, `lv_scale_set_mode(${ident}, ${MODE[w.variant ?? 'horizontal'] ?? MODE.horizontal});`);
+      emit(ctx, `lv_scale_set_range(${ident}, ${vmin}, ${vmax});`);
+      emit(ctx, `lv_scale_set_total_tick_count(${ident}, 21);`);
+      emit(ctx, `lv_scale_set_major_tick_every(${ident}, 5);`);
+      emit(ctx, `lv_scale_set_label_show(${ident}, true);`);
+      if (w.variant === 'round') emit(ctx, `lv_scale_set_angle_range(${ident}, 270);`);
+      break;
+    }
+    case 'calendar': {
+      const m = (w.text ?? '').match(/^\s*(\d{4})-(\d{1,2})-(\d{1,2})/);
+      const y = num(m ? Number(m[1]) : 2024, 2024, 1970, 9999);
+      const mo = num(m ? Number(m[2]) : 1, 1, 1, 12);
+      const d = num(m ? Number(m[3]) : 1, 1, 1, 31);
+      emit(ctx, `lv_calendar_set_today_date(${ident}, ${y}, ${mo}, ${d});`);
+      emit(ctx, `lv_calendar_set_showed_date(${ident}, ${y}, ${mo});`);
+      emit(ctx, `lv_calendar_header_arrow_create(${ident});`);
+      break;
+    }
+    case 'keyboard': {
+      const MODE: Record<string, string> = {
+        text_lower: 'LV_KEYBOARD_MODE_TEXT_LOWER',
+        text_upper: 'LV_KEYBOARD_MODE_TEXT_UPPER',
+        number: 'LV_KEYBOARD_MODE_NUMBER',
+        special: 'LV_KEYBOARD_MODE_SPECIAL',
+      };
+      emit(ctx, `lv_keyboard_set_mode(${ident}, ${MODE[w.variant ?? 'text_lower'] ?? MODE.text_lower});`);
+      break;
+    }
     case 'image':
       if (w.src?.startsWith('asset:')) {
         const assetIdent = ctx.assetIdents.get(w.src.slice('asset:'.length));
@@ -517,6 +639,7 @@ export function generate(project: ProjectIR, assetIdents: Map<string, string> = 
     assetIdents,
     animCount: 0,
     animSetters: new Set(),
+    localCount: 0,
   };
 
   const usedFns = new Set<string>();

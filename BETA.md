@@ -38,16 +38,24 @@ custom fonts, and the WASM-exact preview.
 | Grid layout (`lv_layout_grid`) | ❌ | flex covers most cases |
 | Rotated / round-display masking | ❌ | round preset exists; no mask preview |
 
-## Widgets (14 of ~30 LVGL widgets)
+## Widgets (23 of ~30 LVGL widgets)
 
 | Widget | Canvas | Codegen | Preview |
 |---|---|---|---|
 | container, label, button, image | ✅ | ✅ | ✅ |
 | slider, bar, arc, switch, checkbox | ✅ | ✅ | ✅ interactive |
 | textarea, dropdown, roller, spinner, LED | ✅ | ✅ | ✅ |
-| chart, table, tabview, list, calendar, keyboard, meter/scale, spinbox, msgbox, canvas, span, animimg | ❌ | ❌ | ❌ |
+| chart (line/bar, multi-series), table, tabview, list | ✅ | ✅ | ✅ tabview/list cycle |
+| button matrix, spinbox, scale (h/v/round), calendar, keyboard | ✅ | ✅ | ✅ spinbox steps |
+| menu, tileview, msgbox, win, span, canvas, animimg, imagebutton | ❌ | ❌ | ❌ |
 
-All 14 supported widgets compile in one project, warning-free, against LVGL 9.2.2 (`npm test` + gcc).
+The original 14 compile warning-free against LVGL 9.2.2 (`npm test` + gcc). The 9 new
+widgets (chart→keyboard above) are verified two ways here: exact generated-C API calls
+are asserted in `tests/edge.ts`, and every one is rendered in-browser (canvas + preview,
+zero console errors). **A gcc/LVGL-9.2.2 compile pass for the 9 new widgets is still
+pending** — the APIs target 9.2.2 (`lv_chart_*`, `lv_table_*`, `lv_tabview_add_tab`,
+`lv_list_add_button`, `lv_buttonmatrix_set_map`, `lv_spinbox_*`, `lv_scale_*`,
+`lv_calendar_*`, `lv_keyboard_set_mode`) but should be compiled before public beta.
 
 ## Styling
 
@@ -96,16 +104,17 @@ All 14 supported widgets compile in one project, warning-free, against LVGL 9.2.
 | LVGL 9 `ui.c`/`ui.h`, per-screen constructors, `ui_init` | ✅ | |
 | Styles, flex, anchors, `lv_pct`, fonts, anims, events | ✅ | |
 | Image assets → `lv_image_dsc_t` ARGB8888 C arrays | ✅ | auto-downscale >1024px |
-| Ident safety: C keywords, dedupe, injection-proof strings | ✅ | adversarial suite (`npm test`, 33 checks) |
-| Compiles `-Wall -Wextra` clean vs LVGL 9.2.2 | ✅ | sample, Figma import, all-widget, adversarial projects |
+| Ident safety: C keywords, dedupe, injection-proof strings | ✅ | adversarial suite (`npm test`, 50 checks) |
+| Compiles `-Wall -Wextra` clean vs LVGL 9.2.2 | 🟡 | original 14 verified; 9 new widgets codegen-asserted + browser-rendered, gcc pass pending |
 | LVGL 8.x output | ❌ | 9.x only |
 | RTOS/board project templates (ESP-IDF, PlatformIO) | ❌ | you get portable ui.c/ui.h |
 | Round-trip (edit generated C back into Blox) | ❌ | IR JSON is the source of truth |
 
 ## Ship-blockers before *public* beta (recommended order)
 
-1. Widget states styling (pressed/checked at minimum) — visible fidelity gap.
-2. Custom font pipeline (TTF upload → `lv_font_conv` data + auto `lv_conf.h`).
-3. Copy/paste/duplicate + drag-reparenting in the layers tree.
-4. Chart + tabview + list (the three most-requested missing widgets).
+1. gcc/LVGL-9.2.2 compile pass for the 9 new widgets (chart→keyboard) to promote
+   them from 🟡 to ✅ — codegen shape + browser render are already verified.
+2. Widget states styling (pressed/checked at minimum) — visible fidelity gap.
+3. Custom font pipeline (TTF upload → `lv_font_conv` data + auto `lv_conf.h`).
+4. Copy/paste/duplicate + drag-reparenting in the layers tree.
 5. LVGL-in-WASM preview for pixel-exact rendering.

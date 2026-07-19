@@ -25,7 +25,16 @@ export type WidgetType =
   | 'dropdown'
   | 'roller'
   | 'spinner'
-  | 'led';
+  | 'led'
+  | 'chart'
+  | 'table'
+  | 'tabview'
+  | 'list'
+  | 'buttonmatrix'
+  | 'spinbox'
+  | 'scale'
+  | 'calendar'
+  | 'keyboard';
 
 /** LVGL alignment anchors (LV_ALIGN_*). x/y become offsets from the anchor,
  *  which is what makes a layout survive different screen sizes. */
@@ -134,14 +143,36 @@ export interface WidgetIR {
   wUnit: SizeUnit;
   hUnit: SizeUnit;
   hidden: boolean;
-  /** label / button / checkbox / textarea */
+  /**
+   * Multi-purpose text payload. Its meaning depends on `type`:
+   *   label / button / checkbox / textarea → the displayed string
+   *   dropdown / roller / list             → one option/item per line
+   *                                          (list: a "# " prefix marks a section header)
+   *   tabview                              → one tab title per line
+   *   table                                → one row per line, cells split by "|"
+   *   buttonmatrix                         → one row per line, buttons split by spaces
+   *   chart                                → one series per line, values split by comma/space
+   *   calendar                             → shown/today date as "YYYY-MM-DD"
+   */
   text?: string;
-  /** slider / bar / arc */
+  /**
+   * Numeric payload. slider / bar / arc / spinbox → current value;
+   * dropdown / roller / list / tabview → selected index.
+   */
   value?: number;
+  /** value range — slider / bar / arc / spinbox / scale / chart (chart = y-axis range) */
   min?: number;
   max?: number;
-  /** switch / checkbox */
+  /** switch / checkbox / led */
   checked?: boolean;
+  /**
+   * Widget sub-type, whitelisted per `type` in normalize:
+   *   chart    → 'line' | 'bar'
+   *   tabview  → 'top' | 'bottom' | 'left' | 'right'   (tab-bar position)
+   *   scale    → 'horizontal' | 'vertical' | 'round'   (LV_SCALE_MODE_*)
+   *   keyboard → 'text_lower' | 'text_upper' | 'number' | 'special'
+   */
+  variant?: string;
   /** image: LVGL symbol name (e.g. "LV_SYMBOL_PLAY") or asset ref */
   src?: string;
   style: StyleIR;

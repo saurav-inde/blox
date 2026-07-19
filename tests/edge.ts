@@ -178,5 +178,50 @@ const photo = imgFill.project.screens[0].children[0];
 check('figma: image fill -> image widget with figma ref', photo.type === 'image' && photo.src === 'figma:12:34');
 check('figma: image fill warning present', imgFill.warnings.some((w) => w.includes('image fills')));
 
+/* ── 7. Extended widgets: full coverage + variants ── */
+const moreWidgets = normalizeProject({
+  name: 'more',
+  screens: [{
+    name: 'More', width: 800, height: 600,
+    children: [
+      { type: 'chart', name: 'cpu', text: '10,40,25,60\n30,20,45,35', min: 0, max: 100, variant: 'line', w: 240, h: 140 },
+      { type: 'chart', name: 'bars', text: '5,9,3,7', min: 0, max: 10, variant: 'bar', w: 200, h: 120 },
+      { type: 'table', name: 'grid', text: 'Name|Age\nAlice|30\nBob|25', w: 240, h: 120 },
+      { type: 'tabview', name: 'tabs', text: 'Home\nStats\nSettings', value: 1, variant: 'bottom', w: 260, h: 160 },
+      { type: 'list', name: 'menu', text: '# Section\nInbox\nSent', value: 0, w: 180, h: 160 },
+      { type: 'buttonmatrix', name: 'pad', text: '1 2 3\n4 5 6', w: 200, h: 120 },
+      { type: 'spinbox', name: 'qty', value: 12, min: 0, max: 999, w: 120, h: 40 },
+      { type: 'scale', name: 'ruler', min: 0, max: 100, variant: 'vertical', w: 60, h: 200 },
+      { type: 'scale', name: 'dial', min: 0, max: 100, variant: 'round', w: 140, h: 140 },
+      { type: 'calendar', name: 'cal', text: '2026-07-19', w: 240, h: 220 },
+      { type: 'keyboard', name: 'kb', variant: 'number', w: 320, h: 140 },
+    ],
+  }],
+  assets: [],
+});
+check('more: no warnings on valid project', moreWidgets.warnings.length === 0, moreWidgets.warnings.join('; '));
+check('more: invalid variant falls back to default', (() => {
+  const bad = normalizeProject({ screens: [{ name: 'S', children: [{ type: 'scale', name: 's', variant: 'nonsense' }] }] });
+  return bad.project.screens[0].children[0].variant === 'horizontal';
+})());
+const more = generate(moreWidgets.project, new Map());
+writeFileSync(join(tmpdir(), 'blox-more-ui.h'), more.header);
+writeFileSync(join(tmpdir(), 'blox-more-ui.c'), more.source);
+check('more: no NaN/Infinity in output', !more.source.includes('NaN') && !more.source.includes('Infinity'));
+check('more: chart line type + series + values', more.source.includes('lv_chart_set_type(ui_cpu, LV_CHART_TYPE_LINE)') && more.source.includes('lv_chart_add_series(ui_cpu') && more.source.includes('lv_chart_set_next_value(ui_cpu'));
+check('more: chart bar variant', more.source.includes('lv_chart_set_type(ui_bars, LV_CHART_TYPE_BAR)'));
+check('more: chart y-range from min/max', more.source.includes('lv_chart_set_range(ui_cpu, LV_CHART_AXIS_PRIMARY_Y, 0, 100)'));
+check('more: chart series idents unique', more.source.includes('chart_ser_1') && more.source.includes('chart_ser_3'));
+check('more: table dims + cells', more.source.includes('lv_table_set_column_count(ui_grid, 2)') && more.source.includes('lv_table_set_row_count(ui_grid, 3)') && more.source.includes('lv_table_set_cell_value(ui_grid, 0, 0, "Name")') && more.source.includes('lv_table_set_cell_value(ui_grid, 1, 1, "30")'));
+check('more: tabview position + tabs', more.source.includes('lv_tabview_set_tab_bar_position(ui_tabs, LV_DIR_BOTTOM)') && more.source.includes('lv_tabview_add_tab(ui_tabs, "Home")') && more.source.includes('lv_tabview_add_tab(ui_tabs, "Settings")'));
+check('more: list button + section header', more.source.includes('lv_list_add_text(ui_menu, "Section")') && more.source.includes('lv_list_add_button(ui_menu, NULL, "Inbox")'));
+check('more: buttonmatrix static map + newline + terminator', /static const char \* btnm_map_\d+\[\] = \{"1", "2", "3", "\\n", "4", "5", "6", ""\};/.test(more.source) && /lv_buttonmatrix_set_map\(ui_pad, btnm_map_\d+\)/.test(more.source));
+check('more: spinbox range + value + digit format', more.source.includes('lv_spinbox_set_range(ui_qty, 0, 999)') && more.source.includes('lv_spinbox_set_value(ui_qty, 12)') && more.source.includes('lv_spinbox_set_digit_format(ui_qty, 3, 0)'));
+check('more: scale vertical mode + ticks', more.source.includes('lv_scale_set_mode(ui_ruler, LV_SCALE_MODE_VERTICAL_LEFT)') && more.source.includes('lv_scale_set_total_tick_count(ui_ruler, 21)') && more.source.includes('lv_scale_set_major_tick_every(ui_ruler, 5)'));
+check('more: scale round mode + angle range', more.source.includes('lv_scale_set_mode(ui_dial, LV_SCALE_MODE_ROUND_INNER)') && more.source.includes('lv_scale_set_angle_range(ui_dial, 270)'));
+check('more: calendar today/showed/header', more.source.includes('lv_calendar_set_today_date(ui_cal, 2026, 7, 19)') && more.source.includes('lv_calendar_set_showed_date(ui_cal, 2026, 7)') && more.source.includes('lv_calendar_header_arrow_create(ui_cal)'));
+check('more: keyboard number mode', more.source.includes('lv_keyboard_set_mode(ui_kb, LV_KEYBOARD_MODE_NUMBER)'));
+check('more: all extended widgets created', ['lv_chart_create', 'lv_table_create', 'lv_tabview_create', 'lv_list_create', 'lv_buttonmatrix_create', 'lv_spinbox_create', 'lv_scale_create', 'lv_calendar_create', 'lv_keyboard_create'].every((fn) => more.source.includes(fn)));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

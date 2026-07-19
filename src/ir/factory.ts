@@ -133,6 +133,34 @@ const PRESETS: Record<WidgetType, TypePreset> = {
     style: { bgColor: '#1B1F29', radius: 8, borderWidth: 1, borderColor: '#3E4757', padTop: 10, padRight: 12, padBottom: 10, padLeft: 12, fontSize: 14 },
     extra: { text: '' },
   },
+  dropdown: {
+    name: 'Dropdown',
+    w: 150,
+    h: 36,
+    style: { bgColor: '#1B1F29', radius: 8, borderWidth: 1, borderColor: '#3E4757', padTop: 8, padRight: 12, padBottom: 8, padLeft: 12, fontSize: 14 },
+    extra: { text: 'Option 1\nOption 2\nOption 3', value: 0, min: 0, max: 32 },
+  },
+  roller: {
+    name: 'Roller',
+    w: 120,
+    h: 100,
+    style: { bgColor: '#1B1F29', radius: 10, fontSize: 14, textAlign: 'center' },
+    extra: { text: 'Mon\nTue\nWed\nThu\nFri\nSat\nSun', value: 2, min: 0, max: 32 },
+  },
+  spinner: {
+    name: 'Spinner',
+    w: 56,
+    h: 56,
+    style: { bgOpa: 0, bgColor: '#5B8CFF' },
+    extra: {},
+  },
+  led: {
+    name: 'LED',
+    w: 24,
+    h: 24,
+    style: { bgColor: '#33C6A8', bgOpa: 100 },
+    extra: { checked: true, value: 220, min: 0, max: 255 },
+  },
 };
 
 export function createWidget(type: WidgetType, x = 20, y = 20): WidgetIR {
@@ -145,6 +173,9 @@ export function createWidget(type: WidgetType, x = 20, y = 20): WidgetIR {
     y,
     w: p.w,
     h: p.h,
+    align: 'top_left',
+    wUnit: 'px',
+    hUnit: 'px',
     hidden: false,
     style: defaultStyle(p.style),
     flex: defaultFlex(),

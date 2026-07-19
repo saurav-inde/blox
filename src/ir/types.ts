@@ -21,7 +21,27 @@ export type WidgetType =
   | 'checkbox'
   | 'bar'
   | 'arc'
-  | 'textarea';
+  | 'textarea'
+  | 'dropdown'
+  | 'roller'
+  | 'spinner'
+  | 'led';
+
+/** LVGL alignment anchors (LV_ALIGN_*). x/y become offsets from the anchor,
+ *  which is what makes a layout survive different screen sizes. */
+export type AlignIR =
+  | 'top_left'
+  | 'top_mid'
+  | 'top_right'
+  | 'left_mid'
+  | 'center'
+  | 'right_mid'
+  | 'bottom_left'
+  | 'bottom_mid'
+  | 'bottom_right';
+
+/** px = absolute pixels, pct = percentage of parent (lv_pct). */
+export type SizeUnit = 'px' | 'pct';
 
 export type TextAlign = 'left' | 'center' | 'right';
 export type FontWeight = 'regular' | 'bold';
@@ -104,10 +124,15 @@ export interface WidgetIR {
   type: WidgetType;
   /** Human name — becomes the C identifier (sanitized) */
   name: string;
+  /** offsets from the align anchor (top_left → classic x/y) */
   x: number;
   y: number;
+  /** size values; interpreted per wUnit/hUnit */
   w: number;
   h: number;
+  align: AlignIR;
+  wUnit: SizeUnit;
+  hUnit: SizeUnit;
   hidden: boolean;
   /** label / button / checkbox / textarea */
   text?: string;

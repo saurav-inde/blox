@@ -145,8 +145,11 @@ function ImageVisual({ w }: { w: WidgetIR }) {
  * Pure visual rendering of one widget (no interaction) — approximates how
  * LVGL draws it, so the canvas stays honest about the final result.
  */
-export function WidgetVisual({ w }: { w: WidgetIR }): React.ReactElement {
+export function WidgetVisual({ w, rw, rh }: { w: WidgetIR; rw?: number; rh?: number }): React.ReactElement {
   const s = w.style;
+  /* resolved pixel dims (percent-sized widgets pass them in) */
+  const pw = rw ?? w.w;
+  const ph = rh ?? w.h;
   const pct =
     w.max !== undefined && w.min !== undefined && w.max !== w.min
       ? (((w.value ?? 0) - w.min) / (w.max - w.min)) * 100
@@ -263,7 +266,7 @@ export function WidgetVisual({ w }: { w: WidgetIR }): React.ReactElement {
       const start = 135;
       const sweepTotal = 270;
       const sweep = (Math.max(0, Math.min(100, pct)) / 100) * sweepTotal;
-      const thickness = Math.max(6, Math.min(w.w, w.h) * 0.09);
+      const thickness = Math.max(6, Math.min(pw, ph) * 0.09);
       const trackColor = hexWithOpa(s.bgColor === '#12151C' ? '#3A4152' : s.bgColor, 100);
       return (
         <div style={{ position: 'relative', width: '100%', height: '100%' }}>
@@ -288,6 +291,82 @@ export function WidgetVisual({ w }: { w: WidgetIR }): React.ReactElement {
           {w.text ? w.text : <span style={{ color: hexWithOpa(s.textColor, 40) }}>Type here...</span>}
         </div>
       );
+    case 'dropdown': {
+      const options = (w.text ?? '').split('\n').filter(Boolean);
+      const selected = options[Math.min(options.length - 1, Math.max(0, w.value ?? 0))] ?? '';
+      return (
+        <div style={{ ...boxStyle(s), width: '100%', height: '100%', display: 'flex', alignItems: 'center', gap: 8, ...textStyle(s), overflow: 'hidden' }}>
+          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selected}</span>
+          <span style={{ opacity: 0.6, fontSize: s.fontSize * 0.8 }}>▾</span>
+        </div>
+      );
+    }
+    case 'roller': {
+      const options = (w.text ?? '').split('\n').filter(Boolean);
+      const sel = Math.min(options.length - 1, Math.max(0, w.value ?? 0));
+      const rowH = ph / 3;
+      const row = (i: number, highlight: boolean) => (
+        <div
+          key={i}
+          style={{
+            height: rowH,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: highlight ? '#FFFFFF' : hexWithOpa(s.textColor, 45),
+            background: highlight ? 'var(--accent)' : 'transparent',
+            fontSize: s.fontSize,
+            fontFamily: "'Montserrat', 'Inter', sans-serif",
+            overflow: 'hidden',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {options[i] ?? ''}
+        </div>
+      );
+      return (
+        <div style={{ ...boxStyle(s), width: '100%', height: '100%', overflow: 'hidden', padding: 0 }}>
+          {row(sel - 1, false)}
+          {row(sel, true)}
+          {row(sel + 1, false)}
+        </div>
+      );
+    }
+    case 'spinner': {
+      const thickness = Math.max(4, Math.min(pw, ph) * 0.12);
+      return (
+        <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+          <div
+            className="blox-spin"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              borderRadius: '50%',
+              background: `conic-gradient(from 0deg, ${s.bgColor} 0deg 100deg, ${hexWithOpa('#3A4152', 100)} 100deg 360deg)`,
+              WebkitMask: `radial-gradient(farthest-side, transparent calc(100% - ${thickness}px), #000 calc(100% - ${thickness}px + 1px))`,
+              mask: `radial-gradient(farthest-side, transparent calc(100% - ${thickness}px), #000 calc(100% - ${thickness}px + 1px))`,
+            }}
+          />
+        </div>
+      );
+    }
+    case 'led': {
+      const on = w.checked !== false;
+      const brightness = Math.max(0, Math.min(255, w.value ?? 255)) / 255;
+      const glow = on ? brightness : 0.08;
+      return (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            borderRadius: '50%',
+            background: s.bgColor,
+            opacity: 0.25 + glow * 0.75,
+            boxShadow: on ? `0 0 ${12 * glow}px ${4 * glow}px ${hexWithOpa(s.bgColor, Math.round(glow * 70))}` : 'none',
+          }}
+        />
+      );
+    }
     case 'container':
     default:
       return <div style={{ ...boxStyle(s), width: '100%', height: '100%' }} />;

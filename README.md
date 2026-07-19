@@ -30,9 +30,14 @@ Figma ──▶  IR (JSON)  ◀── Drag & drop editor
 - **Events** — attach `clicked` / `long_pressed` / `value_changed` callbacks in the
   inspector; the generator emits registration plus `__attribute__((weak))` stubs so
   the project links immediately and you override them in your app code.
-- **10 widgets** — container, label, button, image (LVGL symbols), slider, switch,
-  checkbox, bar, arc, textarea. Multi-screen projects with per-screen constructors
-  and `ui_init()` that loads the first screen.
+- **14 widgets** — container, label, button, image, slider, switch, checkbox, bar,
+  arc, textarea, dropdown, roller, spinner, LED. Multi-screen projects with
+  per-screen constructors and `ui_init()` that loads the first screen.
+- **Responsive across screen sizes** — all 9 LVGL alignment anchors
+  (`lv_obj_align`) with offset editing, plus percent sizing (`lv_pct`) with a
+  px↔% toggle. Figma constraints (RIGHT/BOTTOM/CENTER/SCALE) map to anchors and
+  % sizes automatically, so an import survives a different display resolution.
+  See `BETA.md` for the full feature scorecard.
 - **Runtime preview** (`▶ Preview` / press `P`) — plays your entrance animations with
   easing curves matching `lv_anim_path_*`, and widgets are live: sliders drag,
   switches/checkboxes toggle, buttons press. Interactions never touch the document.
@@ -109,8 +114,13 @@ preview and firmware are pixel-identical.
 
 ## Roadmap
 
+Full status scorecard: [BETA.md](./BETA.md).
+
 - [x] Runtime preview with animations & interactive widgets
 - [x] Image asset pipeline (PNG/SVG → `lv_image_dsc_t` C arrays)
+- [x] Alignment anchors + `lv_pct` responsive sizing (Figma constraints mapped)
+- [x] Figma image fills fetched as PNG assets (API import)
+- [ ] Widget state styling (pressed/checked/disabled)
 - [ ] LVGL-in-WASM pixel-perfect preview
 - [ ] Custom font conversion (TTF → `lv_font_conv`)
 - [ ] Screen transitions & navigation flows

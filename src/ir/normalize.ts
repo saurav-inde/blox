@@ -29,6 +29,11 @@ export interface NormalizeResult {
 const WIDGET_TYPES: WidgetType[] = [
   'container', 'label', 'button', 'image', 'slider',
   'switch', 'checkbox', 'bar', 'arc', 'textarea',
+  'dropdown', 'roller', 'spinner', 'led',
+];
+const ALIGNS = [
+  'top_left', 'top_mid', 'top_right', 'left_mid', 'center',
+  'right_mid', 'bottom_left', 'bottom_mid', 'bottom_right',
 ];
 const ANIM_KINDS = ['fade_in', 'slide_in_left', 'slide_in_right', 'slide_in_top', 'slide_in_bottom', 'grow'];
 const ANIM_PATHS = ['linear', 'ease_in', 'ease_out', 'ease_in_out', 'overshoot', 'bounce'];
@@ -112,8 +117,15 @@ function normalizeWidget(
   const flexRaw = raw.flex && typeof raw.flex === 'object' ? raw.flex : {};
   const flexDefaults = defaultFlex();
 
+  /* type-aware range defaults: LED brightness is 0..255, dropdown/roller
+     values are option indices */
+  const defMax =
+    type === 'led' ? 255
+    : type === 'dropdown' || type === 'roller'
+      ? Math.max(1, (typeof raw.text === 'string' ? raw.text.split('\n').filter(Boolean).length : 32) - 1)
+      : 100;
   let min = num(raw.min, 0, -1e6, 1e6);
-  let max = num(raw.max, 100, -1e6, 1e6);
+  let max = num(raw.max, defMax, -1e6, 1e6);
   if (min > max) {
     warnings.push(`"${str(raw.name, type)}": min > max — swapped.`);
     [min, max] = [max, min];
@@ -126,8 +138,12 @@ function normalizeWidget(
     name: str(raw.name, type),
     x: num(raw.x, 0, -20000, 20000),
     y: num(raw.y, 0, -20000, 20000),
-    w: num(raw.w, 100, 1, 8192),
-    h: num(raw.h, 50, 1, 8192),
+    // % sizes are clamped to 1..100, px sizes to 1..8192
+    w: raw.wUnit === 'pct' ? num(raw.w, 50, 1, 100) : num(raw.w, 100, 1, 8192),
+    h: raw.hUnit === 'pct' ? num(raw.h, 50, 1, 100) : num(raw.h, 50, 1, 8192),
+    align: ALIGNS.includes(raw.align) ? raw.align : 'top_left',
+    wUnit: raw.wUnit === 'pct' ? 'pct' : 'px',
+    hUnit: raw.hUnit === 'pct' ? 'pct' : 'px',
     hidden: !!raw.hidden,
     style: normalizeStyle(raw.style, warnings),
     flex: {

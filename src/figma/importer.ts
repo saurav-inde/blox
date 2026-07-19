@@ -59,6 +59,7 @@ interface FigmaNode {
     letterSpacing?: number;
     lineHeightPx?: number;
   };
+  constraints?: { horizontal?: string; vertical?: string };
   layoutMode?: 'HORIZONTAL' | 'VERTICAL' | 'NONE';
   itemSpacing?: number;
   paddingLeft?: number;
@@ -78,7 +79,9 @@ function toHex(c: FigmaColor): string {
   return `#${h(c.r)}${h(c.g)}${h(c.b)}`.toUpperCase();
 }
 
-function firstSolidFill(fills?: FigmaPaint[]): { color: string; opa: number } | null {
+function firstSolidFill(
+  fills?: FigmaPaint[],
+): { color: string; opa: number; grad?: string } | null {
   if (!fills) return null;
   for (const f of fills) {
     if (f.visible === false) continue;
@@ -89,10 +92,82 @@ function firstSolidFill(fills?: FigmaPaint[]): { color: string; opa: number } | 
       };
     }
     if (f.type.startsWith('GRADIENT') && f.gradientStops?.length) {
-      return { color: toHex(f.gradientStops[0].color), opa: 100 };
+      const stops = f.gradientStops;
+      return {
+        color: toHex(stops[0].color),
+        opa: 100,
+        grad: stops.length > 1 ? toHex(stops[stops.length - 1].color) : undefined,
+      };
     }
   }
   return null;
+}
+
+function hasImageFill(fills?: FigmaPaint[]): boolean {
+  return !!fills?.some((f) => f.type === 'IMAGE' && f.visible !== false);
+}
+
+/** Figma constraints → LVGL align anchor + offsets (+ % size for SCALE/STRETCH).
+ *  This is what makes an imported layout survive a different display size. */
+function applyConstraints(
+  widget: WidgetIR,
+  node: FigmaNode,
+  parentW: number,
+  parentH: number,
+  warnings: string[],
+) {
+  const c = node.constraints;
+  if (!c || parentW <= 0 || parentH <= 0) return;
+  const { x, y, w, h } = widget; // x/y currently top-left px
+
+  let hPart: 'left' | 'mid' | 'right' = 'left';
+  switch (c.horizontal) {
+    case 'RIGHT':
+      hPart = 'right';
+      widget.x = -(parentW - (x + w));
+      break;
+    case 'CENTER':
+      hPart = 'mid';
+      widget.x = Math.round(x + w / 2 - parentW / 2);
+      break;
+    case 'LEFT_RIGHT':
+    case 'SCALE':
+      widget.wUnit = 'pct';
+      widget.w = Math.max(1, Math.min(100, Math.round((w / parentW) * 100)));
+      warnings.push(`"${widget.name}": ${c.horizontal} constraint → width ${widget.w}% of parent.`);
+      break;
+  }
+  let vPart: 'top' | 'mid' | 'bottom' = 'top';
+  switch (c.vertical) {
+    case 'BOTTOM':
+      vPart = 'bottom';
+      widget.y = -(parentH - (y + h));
+      break;
+    case 'CENTER':
+      vPart = 'mid';
+      widget.y = Math.round(y + h / 2 - parentH / 2);
+      break;
+    case 'TOP_BOTTOM':
+    case 'SCALE':
+      widget.hUnit = 'pct';
+      widget.h = Math.max(1, Math.min(100, Math.round((h / parentH) * 100)));
+      warnings.push(`"${widget.name}": ${c.vertical} constraint → height ${widget.h}% of parent.`);
+      break;
+  }
+
+  const key = `${vPart}_${hPart}`;
+  const MAP: Record<string, WidgetIR['align']> = {
+    top_left: 'top_left',
+    top_mid: 'top_mid',
+    top_right: 'top_right',
+    mid_left: 'left_mid',
+    mid_mid: 'center',
+    mid_right: 'right_mid',
+    bottom_left: 'bottom_left',
+    bottom_mid: 'bottom_mid',
+    bottom_right: 'bottom_right',
+  };
+  widget.align = MAP[key] ?? 'top_left';
 }
 
 function mapAlign(v?: string): 'start' | 'center' | 'end' | 'space_between' {
@@ -114,7 +189,7 @@ function isButtonish(node: FigmaNode): boolean {
   return (node.children ?? []).some((c) => c.type === 'TEXT');
 }
 
-function convertNode(node: FigmaNode, parentBox: { x: number; y: number }, warnings: string[], depth = 0): WidgetIR | null {
+function convertNode(node: FigmaNode, parentBox: { x: number; y: number; w: number; h: number }, warnings: string[], depth = 0): WidgetIR | null {
   if (!node || typeof node !== 'object') return null;
   if (node.visible === false) return null;
   if (depth > 24) {
@@ -153,6 +228,20 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number }, warni
     if (node.style?.textAlignHorizontal === 'CENTER') widget.style.textAlign = 'center';
     if (node.style?.textAlignHorizontal === 'RIGHT') widget.style.textAlign = 'right';
     if (node.style?.letterSpacing) widget.style.letterSpace = Math.round(node.style.letterSpacing);
+    applyConstraints(widget, node, parentBox.w, parentBox.h, warnings);
+    return widget;
+  }
+
+  /* Image fill → image widget backed by a Figma render (fetched on API import) */
+  if (hasImageFill(node.fills)) {
+    const widget = createWidget('image', x, y);
+    widget.name = node.name;
+    widget.w = w;
+    widget.h = h;
+    widget.src = `figma:${node.id}`;
+    if (node.type === 'ELLIPSE') widget.style.radius = Math.round(Math.max(w, h) / 2);
+    else if (typeof node.cornerRadius === 'number') widget.style.radius = Math.round(node.cornerRadius);
+    applyConstraints(widget, node, parentBox.w, parentBox.h, warnings);
     return widget;
   }
 
@@ -174,6 +263,7 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number }, warni
     if (textChild?.style?.fontSize) widget.style.fontSize = Math.round(textChild.style.fontSize);
     if (typeof node.cornerRadius === 'number') widget.style.radius = Math.round(node.cornerRadius);
     widget.events.push({ trigger: 'clicked', callback: `on_${node.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_clicked` });
+    applyConstraints(widget, node, parentBox.w, parentBox.h, warnings);
     return widget;
   }
 
@@ -199,8 +289,13 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number }, warni
   if (fill) {
     widget.style.bgColor = fill.color;
     widget.style.bgOpa = fill.opa;
+    if (fill.grad) widget.style.gradColor = fill.grad;
   } else {
     widget.style.bgOpa = 0;
+  }
+  /* layer opacity multiplies into background opacity */
+  if (typeof node.opacity === 'number' && node.opacity < 1) {
+    widget.style.bgOpa = Math.round(widget.style.bgOpa * Math.max(0, node.opacity));
   }
 
   if (node.type === 'ELLIPSE') {
@@ -208,7 +303,11 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number }, warni
   } else if (typeof node.cornerRadius === 'number') {
     widget.style.radius = Math.round(node.cornerRadius);
   } else if (node.rectangleCornerRadii?.length) {
-    widget.style.radius = Math.round(node.rectangleCornerRadii[0]);
+    const radii = node.rectangleCornerRadii;
+    widget.style.radius = Math.round(Math.max(...radii));
+    if (new Set(radii.map(Math.round)).size > 1) {
+      warnings.push(`"${node.name}": mixed corner radii (${radii.join('/')}) — LVGL supports one radius, using the largest.`);
+    }
   }
 
   const stroke = firstSolidFill(node.strokes);
@@ -244,7 +343,7 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number }, warni
   for (const child of node.children ?? []) {
     if (isButtonish(node)) break;
     try {
-      const cw = convertNode(child, { x: box.x, y: box.y }, warnings, depth + 1);
+      const cw = convertNode(child, { x: box.x, y: box.y, w, h }, warnings, depth + 1);
       if (cw) widget.children.push(cw);
     } catch (e) {
       // one malformed node must not sink the whole import
@@ -252,6 +351,7 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number }, warni
     }
   }
 
+  applyConstraints(widget, node, parentBox.w, parentBox.h, warnings);
   return widget;
 }
 
@@ -276,7 +376,7 @@ function framesToScreens(frames: FigmaNode[], warnings: string[]): ScreenIR[] {
     if (fill) screen.bgColor = fill.color;
     for (const child of frame.children ?? []) {
       try {
-        const w = convertNode(child, { x: box.x, y: box.y }, warnings);
+        const w = convertNode(child, { x: box.x, y: box.y, w: screen.width, h: screen.height }, warnings);
         if (w) screen.children.push(w);
       } catch (e) {
         warnings.push(`"${(child as any)?.name ?? '?'}": failed to convert (${e instanceof Error ? e.message : e}) — skipped.`);
@@ -330,7 +430,97 @@ export function importFromJson(json: unknown, projectName = 'figma-import'): Imp
 
   /* every import passes through the same validation gate as opened files */
   const normalized = normalizeProject({ name: projectName, lvgl: '9.x', screens, assets: [] });
+
+  const refs = collectFigmaRefs(normalized.project);
+  if (refs.length > 0) {
+    warnings.push(
+      `${refs.length} node(s) use image fills. API import fetches them as PNG assets automatically; in Paste JSON mode they stay as placeholders.`,
+    );
+  }
   return { project: normalized.project, warnings: [...warnings, ...normalized.warnings] };
+}
+
+/** widgets whose src points at a Figma node render ("figma:<nodeId>") */
+function collectFigmaRefs(project: ProjectIR): { nodeId: string; widget: WidgetIR }[] {
+  const refs: { nodeId: string; widget: WidgetIR }[] = [];
+  const walk = (list: WidgetIR[]) => {
+    for (const w of list) {
+      if (w.type === 'image' && w.src?.startsWith('figma:')) {
+        refs.push({ nodeId: w.src.slice('figma:'.length), widget: w });
+      }
+      walk(w.children);
+    }
+  };
+  project.screens.forEach((s) => walk(s.children));
+  return refs;
+}
+
+const MAX_RENDER_FETCHES = 40;
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error('could not read blob'));
+    r.readAsDataURL(blob);
+  });
+}
+
+/** Fetch PNG renders for image-fill nodes and attach them as project assets. */
+async function fetchNodeRenders(
+  token: string,
+  fileKey: string,
+  project: ProjectIR,
+  warnings: string[],
+): Promise<void> {
+  const refs = collectFigmaRefs(project);
+  if (refs.length === 0) return;
+  const batch = refs.slice(0, MAX_RENDER_FETCHES);
+  if (refs.length > batch.length) {
+    warnings.push(`Only the first ${MAX_RENDER_FETCHES} of ${refs.length} image nodes were fetched.`);
+  }
+
+  let urls: Record<string, string | null> = {};
+  try {
+    const ids = batch.map((r) => r.nodeId).join(',');
+    const res = await fetch(
+      `https://api.figma.com/v1/images/${encodeURIComponent(fileKey)}?ids=${encodeURIComponent(ids)}&format=png&scale=2`,
+      { headers: { 'X-Figma-Token': token } },
+    );
+    if (!res.ok) throw new Error(`images endpoint returned ${res.status}`);
+    const body = await res.json();
+    urls = body.images ?? {};
+  } catch (e) {
+    warnings.push(`Could not request node renders (${e instanceof Error ? e.message : e}) — image fills fall back to placeholders.`);
+  }
+
+  for (const ref of batch) {
+    const url = urls[ref.nodeId];
+    if (!url) {
+      ref.widget.src = 'LV_SYMBOL_IMAGE';
+      warnings.push(`"${ref.widget.name}": Figma produced no render for this node — placeholder used.`);
+      continue;
+    }
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const dataUrl = await blobToDataUrl(await res.blob());
+      const asset = {
+        id: uid('img'),
+        name: ref.widget.name || 'figma-image',
+        width: Math.round(ref.widget.w),
+        height: Math.round(ref.widget.h),
+        dataUrl,
+      };
+      project.assets.push(asset);
+      ref.widget.src = `asset:${asset.id}`;
+    } catch (e) {
+      ref.widget.src = 'LV_SYMBOL_IMAGE';
+      warnings.push(
+        `"${ref.widget.name}": render download failed (${e instanceof Error ? e.message : e}; possibly CORS) — placeholder used. Export it manually and upload as an asset.`,
+      );
+    }
+  }
 }
 
 export function parseFileKey(urlOrKey: string): string {
@@ -363,5 +553,8 @@ export async function importFromRest(token: string, urlOrKey: string): Promise<I
   } catch {
     throw new Error('Figma returned a non-JSON response — try again.');
   }
-  return importFromJson(body, typeof body?.name === 'string' ? body.name : 'figma-import');
+  const result = importFromJson(body, typeof body?.name === 'string' ? body.name : 'figma-import');
+  /* second pass: pull PNG renders for image-fill nodes into project assets */
+  await fetchNodeRenders(token, parseFileKey(urlOrKey), result.project, result.warnings);
+  return result;
 }

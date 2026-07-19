@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { useStore, findWidget } from '../state/store';
 import type { WidgetIR, WidgetType } from '../ir/types';
 import { WidgetVisual, hexWithOpa } from './WidgetView';
+import { resolveBox, contentSize, flexContainerStyles } from './layout';
 
 type DragMode =
   | { kind: 'move'; id: string; startX: number; startY: number; origX: number; origY: number }
@@ -12,6 +13,11 @@ type DragMode =
       startX: number;
       startY: number;
       orig: { x: number; y: number; w: number; h: number };
+      /** parent content-area px dims, for px↔pct conversion */
+      parentW: number;
+      parentH: number;
+      wUnit: 'px' | 'pct';
+      hUnit: 'px' | 'pct';
     };
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
@@ -30,12 +36,17 @@ const HANDLE_POS: Record<string, React.CSSProperties> = {
 function WidgetNode({
   w,
   parentFlex,
+  parentW,
+  parentH,
   zoom,
   drag,
   setDrag,
 }: {
   w: WidgetIR;
   parentFlex: boolean;
+  /** parent content-area size in px (for pct sizes and align anchors) */
+  parentW: number;
+  parentH: number;
   zoom: number;
   drag: DragMode | null;
   setDrag: (d: DragMode | null) => void;
@@ -76,6 +87,10 @@ function WidgetNode({
       startX: e.clientX,
       startY: e.clientY,
       orig: { x: w.x, y: w.y, w: w.w, h: w.h },
+      parentW,
+      parentH,
+      wUnit: w.wUnit,
+      hUnit: w.hUnit,
     });
   };
 
@@ -101,27 +116,14 @@ function WidgetNode({
     useStore.getState().addWidget(type, w.id, x, y);
   };
 
-  const outer: React.CSSProperties = parentFlex
-    ? { position: 'relative', width: w.w, height: w.h, flex: 'none' }
-    : { position: 'absolute', left: w.x, top: w.y, width: w.w, height: w.h };
+  const box = resolveBox(w, parentW, parentH);
+  const inner = contentSize(w, box.w, box.h);
 
-  const flexChildStyles: React.CSSProperties = w.flex.enabled
-    ? {
-        display: 'flex',
-        flexDirection: w.flex.direction === 'row' ? 'row' : 'column',
-        flexWrap: w.flex.wrap ? 'wrap' : 'nowrap',
-        justifyContent:
-          w.flex.main === 'start'
-            ? 'flex-start'
-            : w.flex.main === 'end'
-              ? 'flex-end'
-              : w.flex.main === 'center'
-                ? 'center'
-                : w.flex.main.replace('space_', 'space-'),
-        alignItems: w.flex.cross === 'start' ? 'flex-start' : w.flex.cross === 'end' ? 'flex-end' : 'center',
-        gap: w.flex.gap,
-      }
-    : {};
+  const outer: React.CSSProperties = parentFlex
+    ? { position: 'relative', width: box.w, height: box.h, flex: 'none' }
+    : { position: 'absolute', left: box.left, top: box.top, width: box.w, height: box.h };
+
+  const flexChildStyles = flexContainerStyles(w);
 
   return (
     <div
@@ -134,7 +136,7 @@ function WidgetNode({
       onDragLeave={() => setDropHint(false)}
       onDrop={onDrop}
     >
-      <WidgetVisual w={w} />
+      <WidgetVisual w={w} rw={box.w} rh={box.h} />
 
       {/* children live inside the content box */}
       {w.children.length > 0 && (
@@ -146,7 +148,16 @@ function WidgetNode({
           }}
         >
           {w.children.map((c) => (
-            <WidgetNode key={c.id} w={c} parentFlex={w.flex.enabled} zoom={zoom} drag={drag} setDrag={setDrag} />
+            <WidgetNode
+              key={c.id}
+              w={c}
+              parentFlex={w.flex.enabled}
+              parentW={inner.w}
+              parentH={inner.h}
+              zoom={zoom}
+              drag={drag}
+              setDrag={setDrag}
+            />
           ))}
         </div>
       )}
@@ -194,22 +205,27 @@ export function Canvas() {
         });
       } else {
         const o = drag.orig;
+        /* percent-sized axes take their delta in % of the parent content area */
+        const dwUnit = drag.wUnit === 'pct' ? (dx / Math.max(1, drag.parentW)) * 100 : dx;
+        const dhUnit = drag.hUnit === 'pct' ? (dy / Math.max(1, drag.parentH)) * 100 : dy;
+        const minW = drag.wUnit === 'pct' ? 2 : 8;
+        const minH = drag.hUnit === 'pct' ? 2 : 8;
         let { x, y, w, h } = o;
-        if (drag.edge.includes('e')) w = Math.max(8, o.w + dx);
-        if (drag.edge.includes('s')) h = Math.max(8, o.h + dy);
+        if (drag.edge.includes('e')) w = Math.max(minW, o.w + dwUnit);
+        if (drag.edge.includes('s')) h = Math.max(minH, o.h + dhUnit);
         if (drag.edge.includes('w')) {
-          w = Math.max(8, o.w - dx);
-          x = o.x + (o.w - w);
+          w = Math.max(minW, o.w - dwUnit);
+          if (drag.wUnit === 'px') x = o.x + (o.w - w);
         }
         if (drag.edge.includes('n')) {
-          h = Math.max(8, o.h - dy);
-          y = o.y + (o.h - h);
+          h = Math.max(minH, o.h - dhUnit);
+          if (drag.hUnit === 'px') y = o.y + (o.h - h);
         }
         updateWidget(drag.id, {
           x: Math.round(x),
           y: Math.round(y),
-          w: Math.round(w),
-          h: Math.round(h),
+          w: Math.min(drag.wUnit === 'pct' ? 100 : 8192, Math.round(w)),
+          h: Math.min(drag.hUnit === 'pct' ? 100 : 8192, Math.round(h)),
         });
       }
     },
@@ -275,7 +291,16 @@ export function Canvas() {
               onDrop={onSurfaceDrop}
             >
               {screen.children.map((w) => (
-                <WidgetNode key={w.id} w={w} parentFlex={false} zoom={zoom} drag={drag} setDrag={setDrag} />
+                <WidgetNode
+                  key={w.id}
+                  w={w}
+                  parentFlex={false}
+                  parentW={screen.width}
+                  parentH={screen.height}
+                  zoom={zoom}
+                  drag={drag}
+                  setDrag={setDrag}
+                />
               ))}
             </div>
           </div>

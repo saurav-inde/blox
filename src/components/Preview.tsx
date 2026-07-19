@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { AnimIR, AnimPath, WidgetIR } from '../ir/types';
 import { WidgetVisual } from './WidgetView';
+import { resolveBox, contentSize, flexContainerStyles } from './layout';
 
 /**
  * Runtime preview: plays the same entrance animations the generated
@@ -89,7 +90,19 @@ function useEntrance(anims: AnimIR[], runKey: number): Entrance {
   return state;
 }
 
-function PreviewNode({ w, parentFlex, runKey }: { w: WidgetIR; parentFlex: boolean; runKey: number }) {
+function PreviewNode({
+  w,
+  parentFlex,
+  parentW,
+  parentH,
+  runKey,
+}: {
+  w: WidgetIR;
+  parentFlex: boolean;
+  parentW: number;
+  parentH: number;
+  runKey: number;
+}) {
   const [value, setValue] = useState(w.value ?? 0);
   const [checked, setChecked] = useState(!!w.checked);
   const [pressed, setPressed] = useState(false);
@@ -105,29 +118,19 @@ function PreviewNode({ w, parentFlex, runKey }: { w: WidgetIR; parentFlex: boole
 
   if (w.hidden) return null;
 
+  const box = resolveBox(w, parentW, parentH);
+  const inner = contentSize(w, box.w, box.h);
+
   const outer: React.CSSProperties = parentFlex
-    ? { position: 'relative', width: w.w, height: w.h, flex: 'none' }
-    : { position: 'absolute', left: w.x, top: w.y, width: w.w, height: w.h };
+    ? { position: 'relative', width: box.w, height: box.h, flex: 'none' }
+    : { position: 'absolute', left: box.left, top: box.top, width: box.w, height: box.h };
 
   const transformParts: string[] = [];
   if (entrance.dx || entrance.dy) transformParts.push(`translate(${entrance.dx}px, ${entrance.dy}px)`);
   if (entrance.scale !== 1) transformParts.push(`scale(${entrance.scale})`);
   if (pressed && (w.type === 'button' || w.type === 'image')) transformParts.push('scale(0.96)');
 
-  const flexStyles: React.CSSProperties = w.flex.enabled
-    ? {
-        display: 'flex',
-        flexDirection: w.flex.direction === 'row' ? 'row' : 'column',
-        flexWrap: w.flex.wrap ? 'wrap' : 'nowrap',
-        justifyContent:
-          w.flex.main === 'start' ? 'flex-start'
-          : w.flex.main === 'end' ? 'flex-end'
-          : w.flex.main === 'center' ? 'center'
-          : w.flex.main.replace('space_', 'space-'),
-        alignItems: w.flex.cross === 'start' ? 'flex-start' : w.flex.cross === 'end' ? 'flex-end' : 'center',
-        gap: w.flex.gap,
-      }
-    : {};
+  const flexStyles = flexContainerStyles(w);
 
   const live: WidgetIR = { ...w, value, checked };
 
@@ -144,6 +147,13 @@ function PreviewNode({ w, parentFlex, runKey }: { w: WidgetIR; parentFlex: boole
   const interactive: React.HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> } = {};
   if (w.type === 'switch' || w.type === 'checkbox') {
     interactive.onClick = () => setChecked((c) => !c);
+    interactive.style = { cursor: 'pointer' };
+  } else if (w.type === 'led') {
+    interactive.onClick = () => setChecked((c) => !c);
+    interactive.style = { cursor: 'pointer' };
+  } else if (w.type === 'dropdown' || w.type === 'roller') {
+    const count = Math.max(1, (w.text ?? '').split('\n').filter(Boolean).length);
+    interactive.onClick = () => setValue((v) => (v + 1) % count);
     interactive.style = { cursor: 'pointer' };
   } else if (w.type === 'button') {
     interactive.onPointerDown = () => setPressed(true);
@@ -177,7 +187,7 @@ function PreviewNode({ w, parentFlex, runKey }: { w: WidgetIR; parentFlex: boole
       onPointerMove={interactive.onPointerMove}
       onPointerLeave={interactive.onPointerLeave}
     >
-      <WidgetVisual w={live} />
+      <WidgetVisual w={live} rw={box.w} rh={box.h} />
       {w.children.length > 0 && (
         <div
           style={{
@@ -187,7 +197,7 @@ function PreviewNode({ w, parentFlex, runKey }: { w: WidgetIR; parentFlex: boole
           }}
         >
           {w.children.map((c) => (
-            <PreviewNode key={c.id} w={c} parentFlex={w.flex.enabled} runKey={runKey} />
+            <PreviewNode key={c.id} w={c} parentFlex={w.flex.enabled} parentW={inner.w} parentH={inner.h} runKey={runKey} />
           ))}
         </div>
       )}
@@ -250,7 +260,14 @@ export function Preview() {
             }}
           >
             {screen.children.map((w) => (
-              <PreviewNode key={`${w.id}_${runKey}`} w={w} parentFlex={false} runKey={runKey} />
+              <PreviewNode
+                key={`${w.id}_${runKey}`}
+                w={w}
+                parentFlex={false}
+                parentW={screen.width}
+                parentH={screen.height}
+                runKey={runKey}
+              />
             ))}
           </div>
         </div>

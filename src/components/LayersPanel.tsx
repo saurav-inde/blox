@@ -13,6 +13,10 @@ const TYPE_ICONS: Record<string, string> = {
   bar: '▬',
   arc: '◠',
   textarea: '⌨',
+  dropdown: '▾',
+  roller: '☰',
+  spinner: '◌',
+  led: '●',
 };
 
 function LayerRow({ w, depth }: { w: WidgetIR; depth: number }) {

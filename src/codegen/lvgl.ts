@@ -175,11 +175,30 @@ const CREATE_FN: Record<WidgetIR['type'], string> = {
   bar: 'lv_bar_create',
   arc: 'lv_arc_create',
   textarea: 'lv_textarea_create',
+  dropdown: 'lv_dropdown_create',
+  roller: 'lv_roller_create',
+  spinner: 'lv_spinner_create',
+  led: 'lv_led_create',
 };
+
+const LV_ALIGN: Record<string, string> = {
+  top_left: 'LV_ALIGN_TOP_LEFT',
+  top_mid: 'LV_ALIGN_TOP_MID',
+  top_right: 'LV_ALIGN_TOP_RIGHT',
+  left_mid: 'LV_ALIGN_LEFT_MID',
+  center: 'LV_ALIGN_CENTER',
+  right_mid: 'LV_ALIGN_RIGHT_MID',
+  bottom_left: 'LV_ALIGN_BOTTOM_LEFT',
+  bottom_mid: 'LV_ALIGN_BOTTOM_MID',
+  bottom_right: 'LV_ALIGN_BOTTOM_RIGHT',
+};
+
+const TEXT_WIDGETS = ['label', 'button', 'checkbox', 'textarea', 'dropdown', 'roller'];
 
 function emitStyle(ctx: Ctx, ident: string, w: WidgetIR) {
   const s = w.style;
-  const isDefaultBgWidget = ['slider', 'switch', 'bar', 'arc'].includes(w.type);
+  // widgets whose parts draw their own background — don't fight the theme
+  const isDefaultBgWidget = ['slider', 'switch', 'bar', 'arc', 'spinner', 'led'].includes(w.type);
 
   if (!isDefaultBgWidget) {
     emit(ctx, `lv_obj_set_style_bg_color(${ident}, ${hexToLv(s.bgColor)}, LV_PART_MAIN);`);
@@ -223,7 +242,7 @@ function emitStyle(ctx: Ctx, ident: string, w: WidgetIR) {
     emit(ctx, `lv_obj_set_style_shadow_opa(${ident}, ${opaToLv(s.shadowOpa)}, LV_PART_MAIN);`);
   }
 
-  const hasText = ['label', 'button', 'checkbox', 'textarea'].includes(w.type);
+  const hasText = TEXT_WIDGETS.includes(w.type);
   if (hasText) {
     const font = nearestFontSize(s.fontSize);
     ctx.fonts.add(font);
@@ -341,10 +360,18 @@ function emitWidget(ctx: Ctx, w: WidgetIR, parentIdent: string, parentIsFlex: bo
   emit(ctx, `/* ── ${w.name} (${w.type}) ─────────────── */`);
   emit(ctx, `${ident} = ${CREATE_FN[w.type]}(${parentIdent});`);
 
+  /* size first (lv_pct for percentage units), then position/anchor */
+  const wExpr = w.wUnit === 'pct' ? `lv_pct(${num(w.w, 50, 1, 100)})` : `${num(w.w, 1, 1, 8192)}`;
+  const hExpr = w.hUnit === 'pct' ? `lv_pct(${num(w.h, 50, 1, 100)})` : `${num(w.h, 1, 1, 8192)}`;
+  emit(ctx, `lv_obj_set_size(${ident}, ${wExpr}, ${hExpr});`);
   if (!parentIsFlex) {
-    emit(ctx, `lv_obj_set_pos(${ident}, ${num(w.x, 0, -20000, 20000)}, ${num(w.y, 0, -20000, 20000)});`);
+    const align = LV_ALIGN[w.align] && w.align !== 'top_left' ? LV_ALIGN[w.align] : null;
+    if (align) {
+      emit(ctx, `lv_obj_align(${ident}, ${align}, ${num(w.x, 0, -20000, 20000)}, ${num(w.y, 0, -20000, 20000)});`);
+    } else {
+      emit(ctx, `lv_obj_set_pos(${ident}, ${num(w.x, 0, -20000, 20000)}, ${num(w.y, 0, -20000, 20000)});`);
+    }
   }
-  emit(ctx, `lv_obj_set_size(${ident}, ${num(w.w, 1, 1, 8192)}, ${num(w.h, 1, 1, 8192)});`);
 
   /* value widgets: guarantee min < max and value within range */
   let vmin = num(w.min, 0, -1e6, 1e6);
@@ -388,6 +415,30 @@ function emitWidget(ctx: Ctx, w: WidgetIR, parentIdent: string, parentIsFlex: bo
     case 'textarea':
       if (w.text) emit(ctx, `lv_textarea_set_text(${ident}, ${cString(w.text)});`);
       emit(ctx, `lv_textarea_set_placeholder_text(${ident}, "Type here...");`);
+      break;
+    case 'dropdown': {
+      const options = (w.text ?? 'Option 1').split('\n').filter((o) => o.length > 0);
+      emit(ctx, `lv_dropdown_set_options(${ident}, ${cString(options.join('\n'))});`);
+      const sel = num(w.value, 0, 0, Math.max(0, options.length - 1));
+      if (sel > 0) emit(ctx, `lv_dropdown_set_selected(${ident}, ${sel});`);
+      break;
+    }
+    case 'roller': {
+      const options = (w.text ?? 'Option 1').split('\n').filter((o) => o.length > 0);
+      emit(ctx, `lv_roller_set_options(${ident}, ${cString(options.join('\n'))}, LV_ROLLER_MODE_NORMAL);`);
+      emit(ctx, `lv_roller_set_visible_row_count(${ident}, 3);`);
+      const sel = num(w.value, 0, 0, Math.max(0, options.length - 1));
+      if (sel > 0) emit(ctx, `lv_roller_set_selected(${ident}, ${sel}, LV_ANIM_OFF);`);
+      break;
+    }
+    case 'spinner':
+      emit(ctx, `lv_spinner_set_anim_params(${ident}, 1000, 200);`);
+      emit(ctx, `lv_obj_set_style_arc_color(${ident}, ${hexToLv(w.style.bgColor)}, LV_PART_INDICATOR);`);
+      break;
+    case 'led':
+      emit(ctx, `lv_led_set_color(${ident}, ${hexToLv(w.style.bgColor)});`);
+      emit(ctx, `lv_led_set_brightness(${ident}, ${num(w.value, 255, 0, 255)});`);
+      emit(ctx, w.checked === false ? `lv_led_off(${ident});` : `lv_led_on(${ident});`);
       break;
     case 'image':
       if (w.src?.startsWith('asset:')) {

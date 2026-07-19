@@ -333,8 +333,10 @@ export function Inspector() {
   if (!w) return <ScreenInspector />;
 
   const hasText = ['label', 'button', 'checkbox', 'textarea'].includes(w.type);
+  const hasOptions = ['dropdown', 'roller'].includes(w.type);
   const hasValue = ['slider', 'bar', 'arc'].includes(w.type);
   const hasChecked = ['switch', 'checkbox'].includes(w.type);
+  const hasTypography = hasText || hasOptions;
   const mappedFont = nearestFontSize(w.style.fontSize);
 
   const patchAnim = (id: string, patch: Partial<AnimIR>) => {
@@ -354,6 +356,35 @@ export function Inspector() {
           <div className="prop-row single">
             <Txt label="Text" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} area={w.type === 'textarea'} />
           </div>
+        )}
+        {hasOptions && (
+          <>
+            <div className="prop-row single">
+              <Txt label="Options (one per line)" value={w.text ?? ''} onChange={(v) => updateWidget(w.id, { text: v })} area />
+            </div>
+            <div className="prop-row single">
+              <Num
+                label="Selected index"
+                value={w.value ?? 0}
+                min={0}
+                onChange={(v) => updateWidget(w.id, { value: Math.max(0, v) })}
+              />
+            </div>
+          </>
+        )}
+        {w.type === 'led' && (
+          <>
+            <div className="prop-row">
+              <Num label="Brightness" value={w.value ?? 255} min={0} max={255} onChange={(v) => updateWidget(w.id, { value: Math.max(0, Math.min(255, v)) })} />
+              <div className="field">
+                <label>State</label>
+                <div className="seg">
+                  <button className={w.checked !== false ? 'on' : ''} onClick={() => { useStore.getState().commit(); updateWidget(w.id, { checked: true }); }}>On</button>
+                  <button className={w.checked === false ? 'on' : ''} onClick={() => { useStore.getState().commit(); updateWidget(w.id, { checked: false }); }}>Off</button>
+                </div>
+              </div>
+            </div>
+          </>
         )}
         {w.type === 'image' && (
           <>
@@ -403,11 +434,87 @@ export function Inspector() {
       {/* layout */}
       <div className="panel-section">
         <div className="panel-title">Layout</div>
-        <div className="prop-row quad">
-          <Num label="X" value={w.x} onChange={(v) => updateWidget(w.id, { x: v })} />
-          <Num label="Y" value={w.y} onChange={(v) => updateWidget(w.id, { y: v })} />
-          <Num label="W" value={w.w} onChange={(v) => updateWidget(w.id, { w: Math.max(1, v) })} />
-          <Num label="H" value={w.h} onChange={(v) => updateWidget(w.id, { h: Math.max(1, v) })} />
+        <div className="prop-row" style={{ gridTemplateColumns: 'auto 1fr' }}>
+          <div className="field">
+            <label>Anchor</label>
+            <div className="align-grid">
+              {(['top_left', 'top_mid', 'top_right', 'left_mid', 'center', 'right_mid', 'bottom_left', 'bottom_mid', 'bottom_right'] as const).map((a) => (
+                <button
+                  key={a}
+                  className={w.align === a ? 'on' : ''}
+                  title={a.replace('_', ' ')}
+                  onClick={() => {
+                    useStore.getState().commit();
+                    // keep the widget visually in place is complex; just reset offsets
+                    updateWidget(w.id, { align: a, x: 0, y: 0 });
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <label>Offsets (from anchor)</label>
+            <div className="prop-row" style={{ marginBottom: 0 }}>
+              <Num label="X" value={w.x} onChange={(v) => updateWidget(w.id, { x: v })} />
+              <Num label="Y" value={w.y} onChange={(v) => updateWidget(w.id, { y: v })} />
+            </div>
+          </div>
+        </div>
+        <div className="prop-row">
+          <div className="field">
+            <label>W {w.wUnit === 'pct' ? '(%)' : '(px)'}</label>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <input
+                type="number"
+                value={Number.isFinite(w.w) ? Math.round(w.w) : 0}
+                min={1}
+                max={w.wUnit === 'pct' ? 100 : 8192}
+                style={{ flex: 1, minWidth: 0 }}
+                onFocus={() => useStore.getState().commit()}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateWidget(w.id, { w: Math.max(1, v) });
+                }}
+              />
+              <button
+                className="btn small"
+                title="Toggle px / % of parent"
+                onClick={() => {
+                  useStore.getState().commit();
+                  updateWidget(w.id, { wUnit: w.wUnit === 'pct' ? 'px' : 'pct', w: w.wUnit === 'pct' ? 100 : 50 });
+                }}
+              >
+                {w.wUnit === 'pct' ? '%' : 'px'}
+              </button>
+            </div>
+          </div>
+          <div className="field">
+            <label>H {w.hUnit === 'pct' ? '(%)' : '(px)'}</label>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <input
+                type="number"
+                value={Number.isFinite(w.h) ? Math.round(w.h) : 0}
+                min={1}
+                max={w.hUnit === 'pct' ? 100 : 8192}
+                style={{ flex: 1, minWidth: 0 }}
+                onFocus={() => useStore.getState().commit()}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateWidget(w.id, { h: Math.max(1, v) });
+                }}
+              />
+              <button
+                className="btn small"
+                title="Toggle px / % of parent"
+                onClick={() => {
+                  useStore.getState().commit();
+                  updateWidget(w.id, { hUnit: w.hUnit === 'pct' ? 'px' : 'pct', h: w.hUnit === 'pct' ? 50 : 30 });
+                }}
+              >
+                {w.hUnit === 'pct' ? '%' : 'px'}
+              </button>
+            </div>
+          </div>
         </div>
         <div className="prop-row quad">
           <Num label="Pad T" value={w.style.padTop} onChange={(v) => updateStyle(w.id, { padTop: v })} />
@@ -509,14 +616,14 @@ export function Inspector() {
       </div>
 
       {/* typography */}
-      {(hasText || w.type === 'image') && (
+      {(hasTypography || w.type === 'image') && (
         <div className="panel-section">
           <div className="panel-title">Typography</div>
           <div className="prop-row">
             <Color label="Color" value={w.style.textColor} onChange={(v) => updateStyle(w.id, { textColor: v })} />
             <Num label="Size" value={w.style.fontSize} min={8} max={48} onChange={(v) => updateStyle(w.id, { fontSize: v })} />
           </div>
-          {hasText && (
+          {hasTypography && (
             <>
               <div className="prop-row">
                 <Seg

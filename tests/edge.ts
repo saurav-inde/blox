@@ -98,5 +98,85 @@ check('importer: warns on zero-size', weird.warnings.some(w => w.includes('zero-
 check('importer: warns on unsupported type', weird.warnings.some(w => w.includes('STICKY')));
 check('importer: warns on vector approx', weird.warnings.some(w => w.includes('approximated')));
 
+/* ── 4. Full widget coverage + anchors + pct sizing ── */
+const allWidgets = normalizeProject({
+  name: 'coverage',
+  screens: [{
+    name: 'All', width: 800, height: 480,
+    children: [
+      { type: 'container', name: 'card', x: 10, y: 10, w: 50, h: 40, wUnit: 'pct', hUnit: 'pct',
+        flex: { enabled: true, direction: 'column', gap: 10 },
+        children: [
+          { type: 'label', name: 'lbl', text: 'hello', w: 100, h: 20 },
+          { type: 'slider', name: 'sld', value: 30, min: 0, max: 100, w: 120, h: 10 },
+        ] },
+      { type: 'button', name: 'ok', text: 'OK', align: 'bottom_mid', x: 0, y: -16, w: 120, h: 40,
+        events: [{ trigger: 'clicked', callback: 'on_ok' }] },
+      { type: 'dropdown', name: 'dd', text: 'A\nB\nC', value: 1, w: 120, h: 36 },
+      { type: 'roller', name: 'rl', text: 'x\ny\nz', value: 2, w: 100, h: 90 },
+      { type: 'spinner', name: 'sp', w: 48, h: 48 },
+      { type: 'led', name: 'ld', checked: false, value: 128, w: 20, h: 20, align: 'top_right', x: -10, y: 10 },
+      { type: 'switch', name: 'sw', checked: true, w: 50, h: 26 },
+      { type: 'checkbox', name: 'cb', text: 'ok?', w: 100, h: 22 },
+      { type: 'bar', name: 'br', value: 70, w: 150, h: 8 },
+      { type: 'arc', name: 'ar', value: 45, w: 120, h: 120, align: 'center' },
+      { type: 'textarea', name: 'ta', text: 'hi', w: 160, h: 60 },
+      { type: 'image', name: 'im', src: 'LV_SYMBOL_HOME', w: 32, h: 32 },
+    ],
+  }],
+  assets: [],
+});
+check('coverage: no warnings on valid project', allWidgets.warnings.length === 0, allWidgets.warnings.join('; '));
+const cov = generate(allWidgets.project, new Map());
+writeFileSync(join(tmpdir(), 'blox-cov-ui.h'), cov.header);
+writeFileSync(join(tmpdir(), 'blox-cov-ui.c'), cov.source);
+check('coverage: pct sizes emit lv_pct', cov.source.includes('lv_obj_set_size(ui_card, lv_pct(50), lv_pct(40))'));
+check('coverage: anchor emits lv_obj_align', cov.source.includes('lv_obj_align(ui_ok, LV_ALIGN_BOTTOM_MID, 0, -16)'));
+check('coverage: center anchor', cov.source.includes('lv_obj_align(ui_ar, LV_ALIGN_CENTER'));
+check('coverage: dropdown options + selection', cov.source.includes('lv_dropdown_set_options(ui_dd, "A\\nB\\nC")') && cov.source.includes('lv_dropdown_set_selected(ui_dd, 1)'));
+check('coverage: roller', cov.source.includes('lv_roller_set_options') && cov.source.includes('lv_roller_set_selected(ui_rl, 2, LV_ANIM_OFF)'));
+check('coverage: spinner params', cov.source.includes('lv_spinner_set_anim_params(ui_sp, 1000, 200)'));
+check('coverage: led off + brightness', cov.source.includes('lv_led_off(ui_ld)') && cov.source.includes('lv_led_set_brightness(ui_ld, 128)'));
+check('coverage: flex child skips set_pos', !cov.source.match(/lv_obj_set_pos\(ui_lbl/));
+
+/* ── 5. Figma constraints → anchors/pct ── */
+const constrained = importFromJson([
+  {
+    type: 'FRAME', name: 'R',
+    absoluteBoundingBox: { x: 0, y: 0, width: 400, height: 300 },
+    children: [
+      { type: 'RECTANGLE', name: 'br-badge', absoluteBoundingBox: { x: 360, y: 270, width: 30, height: 20 },
+        constraints: { horizontal: 'RIGHT', vertical: 'BOTTOM' } },
+      { type: 'RECTANGLE', name: 'stretchy', absoluteBoundingBox: { x: 20, y: 10, width: 360, height: 50 },
+        constraints: { horizontal: 'LEFT_RIGHT', vertical: 'TOP' } },
+      { type: 'RECTANGLE', name: 'centered', absoluteBoundingBox: { x: 150, y: 125, width: 100, height: 50 },
+        constraints: { horizontal: 'CENTER', vertical: 'CENTER' } },
+    ],
+  },
+]);
+const rScreen = constrained.project.screens[0];
+const badge = rScreen.children.find((w) => w.name === 'br-badge')!;
+const stretchy = rScreen.children.find((w) => w.name === 'stretchy')!;
+const centered = rScreen.children.find((w) => w.name === 'centered')!;
+check('figma: RIGHT/BOTTOM -> bottom_right anchor', badge.align === 'bottom_right' && badge.x === -10 && badge.y === -10, JSON.stringify({ a: badge.align, x: badge.x, y: badge.y }));
+check('figma: LEFT_RIGHT -> pct width', stretchy.wUnit === 'pct' && stretchy.w === 90, JSON.stringify({ u: stretchy.wUnit, w: stretchy.w }));
+check('figma: CENTER/CENTER -> center anchor', centered.align === 'center' && centered.x === 0 && centered.y === 0);
+
+/* ── 6. Figma image fill → figma: ref + warning ── */
+const imgFill = importFromJson([
+  {
+    type: 'FRAME', name: 'P',
+    absoluteBoundingBox: { x: 0, y: 0, width: 200, height: 200 },
+    children: [
+      { type: 'RECTANGLE', name: 'photo', id: '12:34',
+        absoluteBoundingBox: { x: 10, y: 10, width: 80, height: 80 },
+        fills: [{ type: 'IMAGE' }] },
+    ],
+  },
+]);
+const photo = imgFill.project.screens[0].children[0];
+check('figma: image fill -> image widget with figma ref', photo.type === 'image' && photo.src === 'figma:12:34');
+check('figma: image fill warning present', imgFill.warnings.some((w) => w.includes('image fills')));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

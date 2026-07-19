@@ -12,6 +12,10 @@ const ITEMS: { type: WidgetType; icon: string; name: string }[] = [
   { type: 'bar', icon: '▬', name: 'Bar' },
   { type: 'arc', icon: '◠', name: 'Arc' },
   { type: 'textarea', icon: '⌨', name: 'TextArea' },
+  { type: 'dropdown', icon: '▾', name: 'Dropdown' },
+  { type: 'roller', icon: '☰', name: 'Roller' },
+  { type: 'spinner', icon: '◌', name: 'Spinner' },
+  { type: 'led', icon: '●', name: 'LED' },
 ];
 
 export function Palette() {

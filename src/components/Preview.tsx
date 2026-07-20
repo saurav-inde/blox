@@ -250,8 +250,12 @@ export function Preview() {
       </div>
       <div className="preview-stage">
         <div
-          className="preview-device"
-          style={{ width: screen.width * fit, height: screen.height * fit }}
+          className={`preview-device${screen.shape === 'circle' ? ' round' : ''}`}
+          style={{
+            width: screen.width * fit,
+            height: screen.height * fit,
+            borderRadius: screen.shape === 'circle' ? '50%' : undefined,
+          }}
         >
           <div
             style={{
@@ -262,6 +266,7 @@ export function Preview() {
               background: screen.bgColor,
               position: 'relative',
               overflow: 'hidden',
+              borderRadius: screen.shape === 'circle' ? '50%' : undefined,
             }}
           >
             {screen.children.map((w) => (

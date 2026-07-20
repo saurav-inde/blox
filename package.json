@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "esbuild tests/edge.ts --bundle --format=cjs --platform=node --outfile=node_modules/.cache/blox-edge.cjs --log-level=warning && node node_modules/.cache/blox-edge.cjs"
+    "test": "esbuild tests/edge.ts --bundle --format=cjs --platform=node --outfile=node_modules/.cache/blox-edge.cjs --log-level=warning && node node_modules/.cache/blox-edge.cjs",
+    "test:gcc": "esbuild tests/compile.ts --bundle --format=esm --platform=node --outfile=node_modules/.cache/blox-compile.mjs --log-level=warning && node node_modules/.cache/blox-compile.mjs",
+    "test:all": "npm test && npm run test:gcc"
   },
   "dependencies": {
     "react": "^18.3.1",

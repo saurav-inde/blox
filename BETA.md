@@ -1,14 +1,15 @@
 # Blox — Beta Readiness Checklist
 
-Last updated for the state of `claude/figma-lvgl-codegen-oo08jq`. This is the
+Last updated for the state of `claude/ui-polish-production-xpxsrr`. This is the
 honest scorecard: ✅ done & verified, 🟡 partial (works with limits), ❌ not yet.
 "Verified" means exercised end-to-end in the browser and/or the generated C
-compiled with `gcc -Wall -Wextra` against LVGL v9.2.2 headers.
+compiled **and linked** with `gcc -std=c11 -Wall -Wextra` (run `npm run test:gcc`).
 
 **Verdict: ready for a _private_ beta** (share with friendly embedded devs,
 expect rough edges) — not yet a public launch. The core promise — draw/import →
-compiling LVGL C — holds. The biggest gaps for public beta are widget states,
-custom fonts, and the WASM-exact preview.
+compiling LVGL C — holds, and is now enforced by a gcc compile+link test on
+every project shape (rect, round, and a 23-widget kitchen sink). The biggest gaps
+for public beta are widget states, custom fonts, and the WASM-exact preview.
 
 ## Editor
 
@@ -36,7 +37,8 @@ custom fonts, and the WASM-exact preview.
 | Flex auto-layout (direction, wrap, gap, alignment) | ✅ | |
 | Figma constraints → anchors/% | ✅ | RIGHT/BOTTOM/CENTER/LEFT_RIGHT/SCALE |
 | Grid layout (`lv_layout_grid`) | ❌ | flex covers most cases |
-| Rotated / round-display masking | ❌ | round preset exists; no mask preview |
+| **Round / circular displays** | ✅ | per-screen shape toggle; canvas + preview render a round bezel with off-disc clipping and a safe-area guide; codegen emits `LV_RADIUS_CIRCLE` + `clip_corner`; smartwatch & gauge templates included |
+| Rotated widgets | ❌ | LVGL transform not generated |
 
 ## Widgets (23 of ~30 LVGL widgets)
 
@@ -49,13 +51,12 @@ custom fonts, and the WASM-exact preview.
 | button matrix, spinbox, scale (h/v/round), calendar, keyboard | ✅ | ✅ | ✅ spinbox steps |
 | menu, tileview, msgbox, win, span, canvas, animimg, imagebutton | ❌ | ❌ | ❌ |
 
-The original 14 compile warning-free against LVGL 9.2.2 (`npm test` + gcc). The 9 new
-widgets (chart→keyboard above) are verified two ways here: exact generated-C API calls
-are asserted in `tests/edge.ts`, and every one is rendered in-browser (canvas + preview,
-zero console errors). **A gcc/LVGL-9.2.2 compile pass for the 9 new widgets is still
-pending** — the APIs target 9.2.2 (`lv_chart_*`, `lv_table_*`, `lv_tabview_add_tab`,
-`lv_list_add_button`, `lv_buttonmatrix_set_map`, `lv_spinbox_*`, `lv_scale_*`,
-`lv_calendar_*`, `lv_keyboard_set_mode`) but should be compiled before public beta.
+**All 23 widgets now compile + link warning-free** under `gcc -std=c11 -Wall -Wextra`
+via `npm run test:gcc`, which drives a "kitchen sink" project containing every widget,
+variant, layout, animation kind/path, events and an image asset through the generator
+and a real toolchain. Exact generated-C API calls are additionally asserted in
+`tests/edge.ts`, and every widget renders in-browser (canvas + preview, zero console
+errors).
 
 ## Styling
 
@@ -85,6 +86,7 @@ pending** — the APIs target 9.2.2 (`lv_chart_*`, `lv_table_*`, `lv_tabview_add
 | REST API import (token + URL) with typed errors | ✅ | 403/404/429/CORS messages |
 | Plugin JSON / pasted REST JSON | ✅ | |
 | Frames → screens; nested frames/groups → containers | ✅ | |
+| Round-display detection (ELLIPSE / watch·dial·round-named frames → circular screen) | ✅ | squares non-square round frames + warns |
 | Auto-layout → flex (direction, gap, padding, alignment) | ✅ | |
 | Solid fills, gradients (2-stop), strokes, shadows, radii | ✅ | mixed per-corner radii → largest + warning |
 | Layer opacity | ✅ | multiplied into bg opacity |
@@ -104,17 +106,17 @@ pending** — the APIs target 9.2.2 (`lv_chart_*`, `lv_table_*`, `lv_tabview_add
 | LVGL 9 `ui.c`/`ui.h`, per-screen constructors, `ui_init` | ✅ | |
 | Styles, flex, anchors, `lv_pct`, fonts, anims, events | ✅ | |
 | Image assets → `lv_image_dsc_t` ARGB8888 C arrays | ✅ | auto-downscale >1024px |
-| Ident safety: C keywords, dedupe, injection-proof strings | ✅ | adversarial suite (`npm test`, 50 checks) |
-| Compiles `-Wall -Wextra` clean vs LVGL 9.2.2 | 🟡 | original 14 verified; 9 new widgets codegen-asserted + browser-rendered, gcc pass pending |
+| Ident safety: C keywords, dedupe, injection-proof strings | ✅ | adversarial suite (`npm test`, 63 checks) |
+| Compiles + links `-Wall -Wextra` clean (LVGL 9 API) | ✅ | `npm run test:gcc` — sample, both round templates, and a full 23-widget kitchen sink |
 | LVGL 8.x output | ❌ | 9.x only |
 | RTOS/board project templates (ESP-IDF, PlatformIO) | ❌ | you get portable ui.c/ui.h |
 | Round-trip (edit generated C back into Blox) | ❌ | IR JSON is the source of truth |
 
 ## Ship-blockers before *public* beta (recommended order)
 
-1. gcc/LVGL-9.2.2 compile pass for the 9 new widgets (chart→keyboard) to promote
-   them from 🟡 to ✅ — codegen shape + browser render are already verified.
-2. Widget states styling (pressed/checked at minimum) — visible fidelity gap.
-3. Custom font pipeline (TTF upload → `lv_font_conv` data + auto `lv_conf.h`).
-4. Copy/paste/duplicate + drag-reparenting in the layers tree.
-5. LVGL-in-WASM preview for pixel-exact rendering.
+1. Widget states styling (pressed/checked at minimum) — visible fidelity gap.
+2. Custom font pipeline (TTF upload → `lv_font_conv` data + auto `lv_conf.h`).
+3. Copy/paste/duplicate + drag-reparenting in the layers tree.
+4. LVGL-in-WASM preview for pixel-exact rendering.
+5. Compile-test against the real upstream LVGL 9.2.2 headers in CI (today's
+   `npm run test:gcc` compiles against a faithful API stub, not the full library).

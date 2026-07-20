@@ -617,6 +617,13 @@ function generateScreen(ctx: Ctx, screen: ScreenIR, usedFns: Set<string>): { ide
   emit(ctx, `lv_obj_set_style_bg_color(${scrIdent}, ${hexToLv(screen.bgColor)}, LV_PART_MAIN);`);
   emit(ctx, `lv_obj_set_style_bg_opa(${scrIdent}, LV_OPA_COVER, LV_PART_MAIN);`);
   emit(ctx, `lv_obj_remove_flag(${scrIdent}, LV_OBJ_FLAG_SCROLLABLE);`);
+  if (screen.shape === 'circle') {
+    /* Round display: make the root a disc and clip anything past the bezel so
+       corner content never shows on a physically circular panel. */
+    emit(ctx, `/* round display */`);
+    emit(ctx, `lv_obj_set_style_radius(${scrIdent}, LV_RADIUS_CIRCLE, LV_PART_MAIN);`);
+    emit(ctx, `lv_obj_set_style_clip_corner(${scrIdent}, true, LV_PART_MAIN);`);
+  }
 
   for (const w of screen.children) {
     emitWidget(ctx, w, scrIdent, false);

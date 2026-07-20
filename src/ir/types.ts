@@ -192,12 +192,20 @@ export interface AssetIR {
   dataUrl: string;
 }
 
+/** Physical shape of the target display. `circle` = round smartwatch /
+ *  instrument-cluster panel: the framebuffer is still square, but the visible
+ *  pixels form a disc, so the editor clips off-disc content and the codegen
+ *  rounds the screen and enables corner clipping. */
+export type ScreenShape = 'rect' | 'circle';
+
 export interface ScreenIR {
   id: string;
   name: string;
   width: number;
   height: number;
   bgColor: string;
+  /** `rect` (default) or `circle` for round displays. */
+  shape: ScreenShape;
   children: WidgetIR[];
 }
 

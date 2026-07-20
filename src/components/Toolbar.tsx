@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
+import { toast } from '../state/toast';
 import { FigmaImportModal } from './FigmaImportModal';
 import { normalizeProject } from '../ir/normalize';
 
@@ -18,16 +19,25 @@ export function Toolbar() {
   const setZoom = useStore((s) => s.setZoom);
   const toggleCode = useStore((s) => s.toggleCode);
   const togglePreview = useStore((s) => s.togglePreview);
-  const resetProject = useStore((s) => s.resetProject);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
   const past = useStore((s) => s.past);
   const future = useStore((s) => s.future);
   const project = useStore((s) => s.project);
   const setProject = useStore((s) => s.setProject);
+  const figmaOpen = useStore((s) => s.showFigma);
+  const setFigmaOpen = useStore((s) => s.setFigma);
+  const setWelcome = useStore((s) => s.setWelcome);
 
-  const [figmaOpen, setFigmaOpen] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!showShortcuts) return;
+    const close = () => setShowShortcuts(false);
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [showShortcuts]);
 
   const openProject = (file: File) => {
     if (file.size > 50 * 1024 * 1024) {
@@ -47,7 +57,10 @@ export function Toolbar() {
       const { project: p, warnings } = normalizeProject(parsed);
       setProject(p);
       if (warnings.length > 0) {
-        alert(`Project opened with ${warnings.length} fix-up(s):\n\n${warnings.slice(0, 12).join('\n')}${warnings.length > 12 ? '\n…' : ''}`);
+        toast.info(`Opened “${p.name}” with ${warnings.length} auto-fix${warnings.length > 1 ? 'es' : ''} (see console).`);
+        console.info('Blox project fix-ups:\n' + warnings.join('\n'));
+      } else {
+        toast.success(`Opened “${p.name}”.`);
       }
     };
     reader.readAsText(file);
@@ -84,17 +97,52 @@ export function Toolbar() {
 
       <button className="btn" onClick={togglePreview} title="Run the UI with animations (P)">▶ Preview</button>
 
+      <div style={{ position: 'relative' }}>
+        <button
+          className="btn ghost"
+          title="Keyboard shortcuts"
+          aria-label="Keyboard shortcuts"
+          onPointerDown={(e) => { e.stopPropagation(); setShowShortcuts((v) => !v); }}
+        >
+          ⌨
+        </button>
+        {showShortcuts && (
+          <div className="shortcut-pop" onPointerDown={(e) => e.stopPropagation()}>
+            <h4>Keyboard shortcuts</h4>
+            {[
+              ['Undo / Redo', 'Ctrl/⌘ Z · ⇧Z'],
+              ['Preview', 'P'],
+              ['Nudge selection', '↑ ↓ ← → (⇧ = 10px)'],
+              ['Delete widget', 'Del / ⌫'],
+              ['Zoom canvas', 'Ctrl/⌘ + scroll'],
+              ['Deselect / close', 'Esc'],
+            ].map(([k, v]) => (
+              <div className="krow" key={k}>
+                <span>{k}</span>
+                <kbd>{v}</kbd>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <button
         className="btn ghost"
-        title="Start over with the sample project"
-        onClick={() => {
-          if (confirm('Replace the current project with the sample? (Undo can bring it back.)')) resetProject();
-        }}
+        title="New project — pick a template or device"
+        onClick={() => setWelcome(true)}
       >
         New
       </button>
       <button className="btn" onClick={() => fileRef.current?.click()}>Open</button>
-      <button className="btn" onClick={() => downloadJson(`${project.name}.blox.json`, project)}>Save</button>
+      <button
+        className="btn"
+        onClick={() => {
+          downloadJson(`${project.name}.blox.json`, project);
+          toast.success(`Saved ${project.name}.blox.json`);
+        }}
+      >
+        Save
+      </button>
       <input
         ref={fileRef}
         type="file"

@@ -6,7 +6,9 @@ import { Canvas } from './components/Canvas';
 import { Inspector } from './components/Inspector';
 import { CodePanel } from './components/CodePanel';
 import { Preview } from './components/Preview';
-import { useStore } from './state/store';
+import { Welcome } from './components/Welcome';
+import { Toasts } from './components/Toasts';
+import { useStore, markOnboarded } from './state/store';
 
 /** Last-resort net: a render crash shows a recovery screen instead of white. */
 class ErrorBoundary extends React.Component<
@@ -50,6 +52,9 @@ class ErrorBoundary extends React.Component<
 function Shell() {
   const showCode = useStore((s) => s.showCode);
   const showPreview = useStore((s) => s.showPreview);
+  const showWelcome = useStore((s) => s.showWelcome);
+  const setWelcome = useStore((s) => s.setWelcome);
+  const setFigma = useStore((s) => s.setFigma);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,6 +131,16 @@ function Shell() {
       </div>
       {showCode && <CodePanel />}
       {showPreview && <Preview />}
+      {showWelcome && (
+        <Welcome
+          onClose={() => {
+            setWelcome(false);
+            markOnboarded();
+          }}
+          onImportFigma={() => setFigma(true)}
+        />
+      )}
+      <Toasts />
     </div>
   );
 }

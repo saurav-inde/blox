@@ -255,6 +255,8 @@ export function Canvas() {
     useStore.getState().addWidget(type, null, x, y);
   };
 
+  const round = screen.shape === 'circle';
+
   return (
     <div
       className="canvas-area"
@@ -265,14 +267,14 @@ export function Canvas() {
     >
       <div className="canvas-inner">
         <div
-          className="screen-frame"
+          className={`screen-frame${round ? ' round' : ''}`}
           style={{
             width: screen.width * zoom,
             height: screen.height * zoom,
           }}
         >
           <div className="screen-label">
-            {screen.name} · {screen.width}×{screen.height}
+            {round ? '◯ ' : '▭ '}{screen.name} · {screen.width}×{screen.height}
           </div>
           <div
             style={{
@@ -285,7 +287,7 @@ export function Canvas() {
             <div
               ref={surfaceRef}
               className="screen-surface"
-              style={{ background: screen.bgColor }}
+              style={{ background: screen.bgColor, borderRadius: round ? '50%' : undefined }}
               onPointerDown={() => select(null)}
               onDragOver={(e) => e.preventDefault()}
               onDrop={onSurfaceDrop}
@@ -302,6 +304,8 @@ export function Canvas() {
                   setDrag={setDrag}
                 />
               ))}
+              {/* safe-area guide for round displays (content should stay inside) */}
+              {round && <div className="round-safe" />}
             </div>
           </div>
         </div>

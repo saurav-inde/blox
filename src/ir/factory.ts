@@ -249,8 +249,13 @@ export function createWidget(type: WidgetType, x = 20, y = 20): WidgetIR {
   };
 }
 
-export function createScreen(name = 'Main', width = 480, height = 320): ScreenIR {
-  return { id: uid('scr'), name, width, height, bgColor: '#12151C', children: [] };
+export function createScreen(
+  name = 'Main',
+  width = 480,
+  height = 320,
+  shape: ScreenIR['shape'] = 'rect',
+): ScreenIR {
+  return { id: uid('scr'), name, width, height, bgColor: '#12151C', shape, children: [] };
 }
 
 /** A polished starter screen so the editor never opens onto a void. */

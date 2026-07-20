@@ -285,10 +285,39 @@ function ScreenInspector() {
         <div className="prop-row single">
           <Txt label="Name" value={screen.name} onChange={(v) => updateScreen(screen.id, { name: v })} />
         </div>
-        <div className="prop-row">
-          <Num label="Width" value={screen.width} onChange={(v) => updateScreen(screen.id, { width: Math.max(32, v) })} />
-          <Num label="Height" value={screen.height} onChange={(v) => updateScreen(screen.id, { height: Math.max(32, v) })} />
+        <div className="prop-row single">
+          <Seg
+            label="Shape"
+            value={screen.shape ?? 'rect'}
+            options={[{ v: 'rect', l: '▭ Rectangular' }, { v: 'circle', l: '◯ Circular' }]}
+            onChange={(v) => {
+              useStore.getState().commit();
+              if (v === 'circle') {
+                const d = Math.min(screen.width, screen.height);
+                updateScreen(screen.id, { shape: v, width: d, height: d });
+              } else {
+                updateScreen(screen.id, { shape: v });
+              }
+            }}
+          />
         </div>
+        {screen.shape === 'circle' ? (
+          <div className="prop-row single">
+            <Num
+              label="Diameter"
+              value={screen.width}
+              onChange={(v) => {
+                const d = Math.max(32, v);
+                updateScreen(screen.id, { width: d, height: d });
+              }}
+            />
+          </div>
+        ) : (
+          <div className="prop-row">
+            <Num label="Width" value={screen.width} onChange={(v) => updateScreen(screen.id, { width: Math.max(32, v) })} />
+            <Num label="Height" value={screen.height} onChange={(v) => updateScreen(screen.id, { height: Math.max(32, v) })} />
+          </div>
+        )}
         <div className="prop-row single">
           <Color label="Background" value={screen.bgColor} onChange={(v) => updateScreen(screen.id, { bgColor: v })} />
         </div>
@@ -299,18 +328,25 @@ function ScreenInspector() {
               value=""
               onChange={(e) => {
                 if (!e.target.value) return;
-                const [w, h] = e.target.value.split('x').map(Number);
+                const [dims, shape] = e.target.value.split(':');
+                const [w, h] = dims.split('x').map(Number);
                 useStore.getState().commit();
-                updateScreen(screen.id, { width: w, height: h });
+                updateScreen(screen.id, { width: w, height: h, shape: (shape as 'circle' | 'rect') ?? 'rect' });
               }}
             >
               <option value="">Pick…</option>
-              <option value="320x240">320 × 240 (QVGA)</option>
-              <option value="480x320">480 × 320 (HVGA)</option>
-              <option value="800x480">800 × 480 (WVGA)</option>
-              <option value="240x240">240 × 240 (round-ish)</option>
-              <option value="466x466">466 × 466 (smartwatch)</option>
-              <option value="1024x600">1024 × 600</option>
+              <optgroup label="Rectangular">
+                <option value="320x240:rect">320 × 240 (QVGA)</option>
+                <option value="480x320:rect">480 × 320 (HVGA)</option>
+                <option value="800x480:rect">800 × 480 (WVGA)</option>
+                <option value="1024x600:rect">1024 × 600</option>
+              </optgroup>
+              <optgroup label="Round displays">
+                <option value="240x240:circle">240 round (GC9A01)</option>
+                <option value="360x360:circle">360 round (AMOLED)</option>
+                <option value="466x466:circle">466 round (smartwatch)</option>
+                <option value="480x480:circle">480 round (cluster)</option>
+              </optgroup>
             </select>
           </div>
         </div>

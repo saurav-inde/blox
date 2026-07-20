@@ -223,5 +223,60 @@ check('more: calendar today/showed/header', more.source.includes('lv_calendar_se
 check('more: keyboard number mode', more.source.includes('lv_keyboard_set_mode(ui_kb, LV_KEYBOARD_MODE_NUMBER)'));
 check('more: all extended widgets created', ['lv_chart_create', 'lv_table_create', 'lv_tabview_create', 'lv_list_create', 'lv_buttonmatrix_create', 'lv_spinbox_create', 'lv_scale_create', 'lv_calendar_create', 'lv_keyboard_create'].every((fn) => more.source.includes(fn)));
 
+/* ── 8. Figma auto-layout → flex, nested button, round-display detection ── */
+const autolayout = importFromJson([
+  {
+    type: 'FRAME', name: 'Card', absoluteBoundingBox: { x: 0, y: 0, width: 400, height: 300 },
+    children: [
+      {
+        type: 'FRAME', name: 'row', layoutMode: 'HORIZONTAL', itemSpacing: 12,
+        primaryAxisAlignItems: 'SPACE_BETWEEN', counterAxisAlignItems: 'CENTER',
+        paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6,
+        absoluteBoundingBox: { x: 10, y: 10, width: 380, height: 60 },
+        children: [
+          { type: 'TEXT', name: 'lead', characters: 'Lead', absoluteBoundingBox: { x: 18, y: 24, width: 60, height: 20 } },
+          { type: 'FRAME', name: 'button-cta', absoluteBoundingBox: { x: 300, y: 20, width: 80, height: 32 },
+            children: [{ type: 'TEXT', name: 'cta', characters: 'Buy', absoluteBoundingBox: { x: 320, y: 26, width: 40, height: 18 } }] },
+        ],
+      },
+    ],
+  },
+]);
+const row = autolayout.project.screens[0].children.find((w) => w.name === 'row')!;
+check('figma: auto-layout → flex enabled', !!row && row.flex.enabled && row.flex.direction === 'row');
+check('figma: auto-layout gap + main-align mapped', row.flex.gap === 12 && row.flex.main === 'space_between' && row.flex.cross === 'center');
+check('figma: auto-layout padding mapped', row.style.padLeft === 8 && row.style.padTop === 6);
+const cta = row.children.find((w) => w.name === 'button-cta')!;
+check('figma: named "button*" with text child → button widget', !!cta && cta.type === 'button' && cta.text === 'Buy');
+check('figma: button gets a clicked callback', cta.events.some((e) => e.trigger === 'clicked'));
+
+const roundImport = importFromJson([
+  { type: 'FRAME', name: 'Watchface', absoluteBoundingBox: { x: 0, y: 0, width: 466, height: 466 },
+    children: [{ type: 'TEXT', name: 't', characters: '10:24', absoluteBoundingBox: { x: 180, y: 200, width: 100, height: 60 } }] },
+  { type: 'ELLIPSE', name: 'Dial', absoluteBoundingBox: { x: 0, y: 0, width: 400, height: 400 },
+    children: [{ type: 'TEXT', name: 's', characters: '80', absoluteBoundingBox: { x: 180, y: 180, width: 40, height: 40 } }] },
+  { type: 'FRAME', name: 'Settings', absoluteBoundingBox: { x: 0, y: 0, width: 480, height: 320 },
+    children: [{ type: 'TEXT', name: 'x', characters: 'hi', absoluteBoundingBox: { x: 10, y: 10, width: 40, height: 20 } }] },
+]);
+const wf = roundImport.project.screens.find((s) => s.name === 'Watchface')!;
+const dial = roundImport.project.screens.find((s) => s.name === 'Dial')!;
+const settings = roundImport.project.screens.find((s) => s.name === 'Settings')!;
+check('figma: watch-named frame → circular screen', wf.shape === 'circle');
+check('figma: ELLIPSE frame → circular screen', dial.shape === 'circle');
+check('figma: ordinary frame stays rectangular', settings.shape === 'rect');
+check('figma: round detection warns', roundImport.warnings.some((w) => w.includes('round display')));
+
+/* ── 9. Circular screen codegen ── */
+const circle = normalizeProject({
+  name: 'round', screens: [{ name: 'Face', width: 466, height: 466, shape: 'circle',
+    children: [{ type: 'label', name: 'time', text: '10:24', align: 'center', w: 200, h: 60 }] }],
+});
+check('circle: normalize keeps shape', circle.project.screens[0].shape === 'circle');
+const circleCode = generate(circle.project, new Map());
+check('circle: codegen emits LV_RADIUS_CIRCLE', circleCode.source.includes('LV_RADIUS_CIRCLE'));
+check('circle: codegen enables corner clipping', circleCode.source.includes('lv_obj_set_style_clip_corner'));
+const rectDefault = normalizeProject({ screens: [{ name: 'R', children: [] }] });
+check('circle: missing shape defaults to rect (no round code)', rectDefault.project.screens[0].shape === 'rect' && !generate(rectDefault.project, new Map()).source.includes('LV_RADIUS_CIRCLE'));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

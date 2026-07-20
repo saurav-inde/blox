@@ -4,8 +4,12 @@
 
 Design embedded UIs the way you design websites — visually, with proper typography,
 padding, auto-layout and animations — then export clean, compilable `ui.c` / `ui.h`
-for [LVGL 9](https://lvgl.io). Import straight from Figma, or build from scratch on
-the canvas.
+for [LVGL 9](https://lvgl.io). Rectangular panels **and round smartwatch / instrument
+displays**, first-class. Import straight from Figma, or build from scratch on the canvas.
+
+> **Why Blox:** it's the only Figma-grade LVGL editor that treats **round displays** as
+> a first-class target and **proves its output compiles** — every export shape is run
+> through `gcc -Wall -Wextra` in CI (`npm run test:gcc`).
 
 ```
 Figma ──▶  IR (JSON)  ◀── Drag & drop editor
@@ -17,8 +21,17 @@ Figma ──▶  IR (JSON)  ◀── Drag & drop editor
 
 ## Features
 
+- **Round & circular displays, first-class** — flip any screen to circular and the
+  canvas renders a round bezel with off-disc clipping and a safe-area guide, the
+  preview shows a true round device, and the codegen emits
+  `lv_obj_set_style_radius(scr, LV_RADIUS_CIRCLE, …)` + corner clipping. Ships with
+  smartwatch-face and instrument-gauge templates; Figma frames named
+  `watch`/`dial`/`round` (or drawn as ellipses) import as circular screens automatically.
+- **Start gallery** — a welcome screen with device templates (HVGA/WVGA panels,
+  466 round smartwatch, 480 round gauge, blank round) so you never open onto a void.
 - **Figma-style editor** — dark chrome, layers tree, widget palette, canvas with
-  drag/move/resize handles, arrow-key nudging, zoom, undo/redo.
+  drag/move/resize handles, arrow-key nudging, zoom, undo/redo, toasts and a
+  keyboard-shortcut cheatsheet.
 - **Real styling, not approximations** — background color/opacity/gradients, corner
   radius, borders, per-side padding, drop shadows, text color/size/align/letter-spacing.
   Font sizes map automatically to the nearest `lv_font_montserrat_*` and the export
@@ -66,7 +79,9 @@ Figma ──▶  IR (JSON)  ◀── Drag & drop editor
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # edge-case suite: adversarial IR → normalize → codegen
+npm test           # edge-case suite: adversarial IR → normalize → codegen (63 checks)
+npm run test:gcc   # compiles + links the generated C with gcc -Wall -Wextra
+npm run test:all   # both suites
 ```
 
 Draw something (or hit **Import Figma**), then **⟨/⟩ Export C code** → download
@@ -108,7 +123,9 @@ void on_boost_clicked(lv_event_t * e)
 | Code generator | `src/codegen/lvgl.ts` | IR → `ui.h`/`ui.c` for LVGL 9: widgets, styles, flex, fonts, anims, events. Malformed IR degrades to compilable C, never broken C |
 | Asset pipeline | `src/codegen/assets.ts` | data-URL images → `lv_image_dsc_t` ARGB8888 C arrays |
 | Figma plugin | `figma-plugin/` | Serializes a Figma selection into importer-compatible JSON |
-| Edge-case suite | `tests/edge.ts` | Adversarial IR (C keywords, NaN, injections, 30-deep nesting, inverted ranges) must produce warning-free compilable C |
+| Templates | `src/ir/templates.ts` | Welcome-screen starter projects, incl. the round smartwatch & gauge faces |
+| Edge-case suite | `tests/edge.ts` | Adversarial IR (C keywords, NaN, injections, 30-deep nesting, inverted ranges) + Figma import + round-display cases must produce warning-free compilable C |
+| gcc compile test | `tests/compile.ts` + `tests/lvgl_stub/` | Generates C for the sample, both round templates and a 23-widget kitchen sink, then compiles + links it with `gcc -Wall -Wextra` against a faithful LVGL 9 API stub |
 
 The canvas renders LVGL widgets with faithful CSS approximations today. The roadmap
 replaces it with **LVGL compiled to WebAssembly** rendering into the same canvas, so
@@ -118,6 +135,9 @@ preview and firmware are pixel-identical.
 
 Full status scorecard: [BETA.md](./BETA.md).
 
+- [x] Round / circular display support — shape toggle, round canvas + preview,
+  `LV_RADIUS_CIRCLE` codegen, watch/gauge templates, Figma round detection
+- [x] gcc compile **and link** test for the generated C (`npm run test:gcc`)
 - [x] Runtime preview with animations & interactive widgets
 - [x] Image asset pipeline (PNG/SVG → `lv_image_dsc_t` C arrays)
 - [x] Alignment anchors + `lv_pct` responsive sizing (Figma constraints mapped)

@@ -355,6 +355,15 @@ function convertNode(node: FigmaNode, parentBox: { x: number; y: number; w: numb
   return widget;
 }
 
+/** A top-level frame maps to a round display when it's drawn as an ellipse or
+ *  its name signals a wearable/instrument dial. Round panels are square in
+ *  memory, so a circular screen is squared to its shorter side. */
+function isRoundFrame(frame: FigmaNode): boolean {
+  if (frame.type === 'ELLIPSE') return true;
+  const n = (frame.name ?? '').toLowerCase();
+  return /\b(round|circle|circular|watch|watchface|wearable|dial|gauge)\b/.test(n);
+}
+
 function framesToScreens(frames: FigmaNode[], warnings: string[]): ScreenIR[] {
   const screens: ScreenIR[] = [];
   for (const frame of frames) {
@@ -366,11 +375,18 @@ function framesToScreens(frames: FigmaNode[], warnings: string[]): ScreenIR[] {
     if (box.width > 8192 || box.height > 8192) {
       warnings.push(`Frame "${frame.name}" is larger than 8192px — clamped.`);
     }
-    const screen = createScreen(
-      frame.name || 'Screen',
-      Math.min(8192, Math.round(box.width)),
-      Math.min(8192, Math.round(box.height)),
-    );
+    const round = isRoundFrame(frame);
+    let sw = Math.min(8192, Math.round(box.width));
+    let sh = Math.min(8192, Math.round(box.height));
+    if (round && sw !== sh) {
+      const d = Math.min(sw, sh);
+      warnings.push(`Frame "${frame.name}" detected as a round display → squared to ${d}×${d}.`);
+      sw = d;
+      sh = d;
+    } else if (round) {
+      warnings.push(`Frame "${frame.name}" detected as a round display.`);
+    }
+    const screen = createScreen(frame.name || 'Screen', sw, sh, round ? 'circle' : 'rect');
     screen.id = uid('scr');
     const fill = firstSolidFill(frame.fills);
     if (fill) screen.bgColor = fill.color;

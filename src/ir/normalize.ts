@@ -245,6 +245,7 @@ function normalizeScreen(raw: any, warnings: string[], seenIds: Set<string>): Sc
     width: num(raw.width, 480, 16, 8192),
     height: num(raw.height, 320, 16, 8192),
     bgColor: color(raw.bgColor, '#12151C'),
+    shape: raw.shape === 'circle' ? 'circle' : 'rect',
     children: [],
   };
   if (Array.isArray(raw.children)) {

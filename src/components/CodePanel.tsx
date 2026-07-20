@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../state/store';
 import { generate } from '../codegen/lvgl';
 import { dedupeAssetIdents, generateAssetC } from '../codegen/assets';
+import { toast } from '../state/toast';
 
 function download(filename: string, content: string) {
   const blob = new Blob([content], { type: 'text/plain' });
@@ -82,6 +83,8 @@ export function CodePanel() {
     for (const [name, content] of Object.entries(assetFiles)) {
       download(name, content);
     }
+    const n = 2 + Object.keys(assetFiles).length;
+    toast.success(`Exported ${n} file${n > 1 ? 's' : ''} — drop them into your LVGL project.`);
   };
 
   return (

@@ -13,6 +13,8 @@ export interface EditorState {
   zoom: number;
   showCode: boolean;
   showPreview: boolean;
+  showWelcome: boolean;
+  showFigma: boolean;
   past: ProjectIR[];
   future: ProjectIR[];
 
@@ -22,6 +24,8 @@ export interface EditorState {
   setZoom: (z: number) => void;
   toggleCode: () => void;
   togglePreview: () => void;
+  setWelcome: (v: boolean) => void;
+  setFigma: (v: boolean) => void;
 
   // history
   commit: () => void; // snapshot current project into `past`
@@ -88,6 +92,8 @@ export const useStore = create<EditorState>((set, get) => ({
   zoom: 1.25,
   showCode: false,
   showPreview: false,
+  showWelcome: false,
+  showFigma: false,
   past: [],
   future: [],
 
@@ -96,6 +102,8 @@ export const useStore = create<EditorState>((set, get) => ({
   setZoom: (z) => set({ zoom: Math.min(4, Math.max(0.25, Number.isFinite(z) ? z : 1)) }),
   toggleCode: () => set((s) => ({ showCode: !s.showCode })),
   togglePreview: () => set((s) => ({ showPreview: !s.showPreview })),
+  setWelcome: (v) => set({ showWelcome: v }),
+  setFigma: (v) => set({ showFigma: v }),
 
   commit: () =>
     set((s) => ({
@@ -299,6 +307,23 @@ if (typeof window !== 'undefined') {
 const init = useStore.getState();
 if (!init.activeScreenId && init.project.screens.length > 0) {
   useStore.setState({ activeScreenId: init.project.screens[0].id });
+}
+
+/** First-run onboarding: open the welcome/template gallery once. */
+const ONBOARD_KEY = 'blox:onboarded:v1';
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem(ONBOARD_KEY)) {
+    useStore.setState({ showWelcome: true });
+  }
+} catch {
+  /* localStorage blocked (private mode) — just skip onboarding */
+}
+export function markOnboarded() {
+  try {
+    localStorage.setItem(ONBOARD_KEY, '1');
+  } catch {
+    /* ignore */
+  }
 }
 
 /** Autosave (debounced). Quota overflows (huge image assets) fail softly. */
